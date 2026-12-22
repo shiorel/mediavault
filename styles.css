@@ -238,3 +238,26 @@ option{background:#171a24;color:#fff}
 
 .media-card.gemini-recommendation{border:2px solid #3b82f6;box-shadow:0 0 0 1px rgba(59,130,246,.18),0 0 18px rgba(59,130,246,.12)}
 .media-card.gemini-recommendation:hover{border-color:#60a5fa}
+
+/* Öneri formu */
+.recommend-form{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));margin-bottom:12px}
+.recommend-form label{min-width:0;font-size:13px}
+.recommend-form label[hidden]{display:none}
+.recommend-form label>input,.recommend-form label>select{width:100%;max-width:none;height:42px}
+.recommend-form input[type=number]{background:var(--field);color:var(--text);border:1px solid var(--line);border-radius:10px;padding:0 12px}
+.recommend-form input[type=range]{accent-color:var(--accent)}
+.recommend-form label.check{flex-direction:row;align-items:center;height:42px;padding:0}
+.recommend-form label.check>input{width:auto;height:auto}
+.recommend-form .btn{height:42px;white-space:nowrap}
+#recommend-result{margin-top:20px}#recommend-result>.panel{margin-bottom:20px}
+.rec-more{display:flex;justify-content:center;margin-top:20px}
+@media(max-width:520px){.recommend-form{grid-template-columns:1fr}}
+/* Hariç tutulan türler */
+.rec-exclude{grid-column:1/-1;order:1}
+.rec-exclude summary{cursor:pointer;font-size:13px}
+.rec-chips{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.recommend-form .rec-chips label{flex-direction:row;position:relative}
+.recommend-form .rec-chips input{position:absolute;opacity:0;width:1px;height:1px}
+.rec-chips span{padding:6px 12px;border:1px solid var(--line);border-radius:999px;cursor:pointer}
+.rec-chips input:checked+span{border-color:var(--red);color:var(--red);text-decoration:line-through}
+.rec-chips input:focus-visible+span{outline:2px solid var(--accent)}

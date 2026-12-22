@@ -370,10 +370,13 @@ const data=await fetchJson_('https://kitsu.io/api/edge/'+type+'?filter%5Btext%5D
 return (data.data||[]).map(row=>{const x=row.attributes||{};return {type:type,title:x.canonicalTitle||(x.titles||{}).en||'',originalTitle:(x.titles||{}).ja_jp||'',year:yearFromDate_(x.startDate),imageUrl:(x.posterImage||{}).large||(x.posterImage||{}).original||'',source:'kitsu',sourceId:String(row.id),externalUrl:'https://kitsu.app/'+type+'/'+(x.slug||row.id),totalProgress:Number(type==='anime'?x.episodeCount:x.chapterCount)||0,metadataJson:{titleAliases:Object.values(x.titles||{}).filter(Boolean),synopsis:x.synopsis||'',mediaStatus:x.status||'',attribution:'Kitsu',fallback:true}};});
 }
 // Personalized ranking is local and requires no AI key.
-function recommendationGenreKey_(value){const key=titleKey_(value);const aliases={dram:'drama',komedi:'comedy',romantik:'romance',aksiyon:'action',macera:'adventure',fantastik:'fantasy',korku:'horror',gizem:'mystery',gerilim:'thriller','bilim kurgu':'sci fi','sci fi':'sci fi',spor:'sports',muzik:'music','müzik':'music',psikolojik:'psychological','doğaüstü':'supernatural'};return aliases[key]||key;}
+function recommendationGenreKey_(value){const key=titleKey_(value);const aliases={dram:'drama',komedi:'comedy',romantik:'romance',aksiyon:'action',macera:'adventure',fantastik:'fantasy',korku:'horror',gizem:'mystery',gerilim:'thriller','bilim kurgu':'sci fi',fantazi:'fantasy','sci fi':'sci fi',spor:'sports',muzik:'music','müzik':'music',psikolojik:'psychological','doğaüstü':'supernatural'};return aliases[key]||key;}
 
 function recommendationGenres_(item){const m=parseMetadata_(item);const values=[].concat(Array.isArray(m.genres)?m.genres:[],Array.isArray(m.categories)?m.categories:[],Array.isArray(m.themes)?m.themes:[],Array.isArray(m.demographics)?m.demographics:[],m.recommendationGenre||[],String(item.tags||'').split(','));return [...new Set(values.map(x=>String(x).trim()).filter(Boolean))];}
-function recommendationGenreMatches_(candidate,selected){const candidateKey=recommendationGenreKey_(candidate),selectedKey=recommendationGenreKey_(selected);if(candidateKey===selectedKey)return true;if(selectedKey!=='romance')return false;return /(^| )(romance|romantic|love)( |$)/.test(candidateKey);}
+function recommendationGenreMatches_(candidate,selected){
+// TMDB dizi türleri birleşik gelir ("Bilim Kurgu & Fantazi"): her parçayı ayrı da eşleştir.
+const parts=String(candidate).split(/\s*&\s*/);if(parts.length>1&&parts.some(p=>recommendationGenreMatches_(p,selected)))return true;
+const candidateKey=recommendationGenreKey_(candidate),selectedKey=recommendationGenreKey_(selected);if(candidateKey===selectedKey)return true;if(selectedKey!=='romance')return false;return /(^| )(romance|romantic|love)( |$)/.test(candidateKey);}
 function recommendationSourceScore_(x){const m=parseMetadata_(x);return Number(m.malScore)||Number(m.tmdbScore)||Number(m.anilistScore)/10||0;}
 // ===== Oneri sistemi v2: profil sinyalleri, AniList etiket/graf, MMR siralama, kalici cache =====
 const REC_WEIGHTS = { content: 0.50, graph: 0.28, bayes: 0.14, gem: 0.08 };
@@ -495,7 +498,7 @@ function recommendationTags_(meta) {
 return (Array.isArray(meta.anilistTags) ? meta.anilistTags : []).map(t => Array.isArray(t) ? { name: String(t[0]), rank: Number(t[1]) || 0 } : null)
 .filter(t => t && t.name && t.rank >= REC_CFG.minTagRank);
 }
-function recommendationKey_(item) { return [item.type, item.source, item.sourceId].join(':'); }
+function recommendationKey_(item) { return [item.type, item.source, item.sourceId || item.id].join(':'); }
 
 function canonicalAlGenre_(name) {
 const key = recommendationGenreKey_(name);
@@ -780,7 +783,8 @@ const pops = prepared.map(c => Number(c.meta.anilistPopularity || c.meta.malMemb
 prepared.forEach(c => {
 const R = c.sourceScore;
 const votes = recommendationVotes_(c.meta);
-const adjusted = R > 0 && votes ? (votes.v * R + votes.m * C) / (votes.v + votes.m) : R;
+// Puani olmayan aday 0 puanli sayilmaz; havuz ortalamasini alir.
+const adjusted = R > 0 ? (votes ? (votes.v * R + votes.m * C) / (votes.v + votes.m) : R) : C;
 c.bayes = Math.max(0, Math.min(1, adjusted / 10));
 const pop = Number(c.meta.anilistPopularity || c.meta.malMembers) || 0;
 if (R > 0 && pop > 0 && pops.length > 3) {
@@ -844,6 +848,10 @@ const wanted = recommendationGenreKey_(filters.genre);
 const inGenres = recommendationGenres_(x).some(g => recommendationGenreMatches_(g, wanted));
 const inTags = recommendationTags_(meta).some(t => recommendationGenreMatches_(t.name, wanted));
 if (!inGenres && !inTags) return;
+}
+if (filters.exclude && filters.exclude.length) {
+const names = recommendationGenres_(x).concat(recommendationTags_(meta).map(t => t.name));
+if (filters.exclude.some(g => names.some(n => recommendationGenreMatches_(n, g)))) return;
 }
 const sourceScore = recommendationSourceScore_(x);
 if (filters.minScore && sourceScore < filters.minScore) return;
@@ -959,6 +967,7 @@ const type = String(input.type || 'anime');
 if (!['anime', 'manga', 'manhwa', 'movie', 'series', 'kdrama', 'book'].includes(type)) throw new Error('Kategori seçin.');
 const diversityRaw = input.diversity === undefined || input.diversity === '' ? NaN : Number(input.diversity);
 const filters = { type: type, genre: String(input.genre || '').slice(0, 100), maxMinutes: Math.max(0, Math.min(10000, Number(input.maxMinutes) || 0)), minScore: Math.max(0, Math.min(10, Number(input.minScore) || 0)), diversity: Number.isFinite(diversityRaw) ? Math.max(0, Math.min(1, diversityRaw / 100)) : 0.3 };
+filters.exclude = (Array.isArray(input.exclude) ? input.exclude : []).slice(0, 40).map(x => String(x).slice(0, 100)).filter(Boolean);
 const isReading = type === 'manga' || type === 'manhwa';
 const isLibrary = input.scope === 'library';
 const existing = listItems({});
@@ -973,14 +982,16 @@ if (isLibrary) {
 candidates = existing.filter(x => x.type === (type === 'manhwa' ? 'manga' : type) && ['planned', 'in_progress', 'on_hold'].includes(x.status));
 } else {
 const tokenState = Boolean(PropertiesService.getScriptProperties().getProperty('TMDB_TOKEN'));
-const key = 'pool-v3:' + type + ':' + recommendationFingerprint_(type, profile) + ':' + filters.genre + ':d' + Boolean(filters.maxMinutes) + ':t' + tokenState;
+const key = 'pool-v3:' + type + ':' + recommendationFingerprint_(type, profile) + ':' + filters.genre + ':d' + Boolean(filters.maxMinutes) + ':t' + tokenState + (filters.exclude.length ? ':x' + hash_(filters.exclude.slice().sort().join(',')) : '');
+// Aday ararken hariç tutulan türlerle sorgu atma.
+const searchProfile = Object.assign({}, profile, { weights: Object.fromEntries(Object.entries(profile.weights).filter(([k]) => !filters.exclude.some(g => recommendationGenreMatches_(profile.display[k] || k, g)))) });
 const hit = await pcache.get(key);
 if (hit && Array.isArray(hit.items)) {
 candidates = hit.items;
 (hit.related || []).forEach(id => related.add(id));
 } else {
 const ctx = { deadline: Date.now() + REC_CFG.workBudgetMs, related: related, truncated: false };
-try { candidates = await fetchRecommendationCandidates_(type, profile, filters, notes, ctx); }
+try { candidates = await fetchRecommendationCandidates_(type, searchProfile, filters, notes, ctx); }
 catch (e) { notes.push('Dış kaynaklar şu anda yanıt vermiyor. Planlananlarım seçeneğini kullanabilirsin.'); }
 if (ctx.truncated) notes.push('Zaman sınırı nedeniyle bazı kaynaklar atlandı; tekrar denersen kalanlar tamamlanır.');
 else if (candidates.length) {
@@ -995,7 +1006,7 @@ const rankOpts = isLibrary ? {} : { dismissed: dismissedAll, related: related, s
 let ranked = filterRecommendationCandidates_(candidates, isLibrary ? [] : existing, filters, profile, rankOpts);
 // Benzer baslik listeleri ice aktarilan kutuphanede tukenebilir; filtreleri koruyarak kesfi genislet.
 if (!isLibrary && ranked.length < 6) {
-const broadened = Object.assign({}, profile, { seeds: [] }), started = Date.now();
+const broadened = Object.assign({}, profile, { seeds: [], weights: Object.fromEntries(Object.entries(profile.weights).filter(([k]) => !(filters.exclude.some(g => recommendationGenreMatches_(profile.display[k] || k, g))))) }), started = Date.now();
 for (let page = 1; page <= 3 && ranked.length < 6; page++) {
 if (Date.now() - started > 20000) break;
 try {
@@ -1008,9 +1019,9 @@ ranked = filterRecommendationCandidates_(candidates, existing, filters, profile,
 if (!ranked.length) notes.push('Kaynaklardan ' + candidates.length + ' aday geldi; ekli içerikler ve seçtiğin filtrelerden sonra uygun aday kalmadı.');
 if (input.useGemini === true && !ranked.length) notes.push('Aday bulunamadığı için Gemini çağrılmadı.');
 let aiUsed = false;
-if (input.useGemini === true && ranked.length) { try { ranked = await geminiRankRecommendations_(ranked.slice(0, 20), profile); aiUsed = true; } catch (e) { notes.push('Gemini kullanılamadı; ücretsiz benzerlik sıralaması gösteriliyor.'); } }
+if (input.useGemini === true && ranked.length) { try { ranked = (await geminiRankRecommendations_(ranked.slice(0, 20), profile)).concat(ranked.slice(20)); aiUsed = true; } catch (e) { notes.push('Gemini kullanılamadı; ücretsiz benzerlik sıralaması gösteriliyor.'); } }
 if (!profile.seeds.length) notes.push('Bu kategoride yüksek puan veya favori verisi az. Birkaç içeriği puanlayarak önerileri kişiselleştirebilirsin.');
-return { recommendations: ranked.slice(0, 12), profile: { count: profile.count, seeds: profile.seeds.slice(0, 3).map(x => x.title), genres: Object.keys(profile.weights).filter(k => profile.weights[k] > 0).sort((a, b) => profile.weights[b] - profile.weights[a]).slice(0, 5).map(k => profile.display[k]), tags: recommendationTopTags_(profile, 5) }, notice: notes.join(' '), aiUsed: aiUsed };
+return { recommendations: ranked.slice(0, REC_CFG.listSize), profile: { count: profile.count, seeds: profile.seeds.slice(0, 3).map(x => x.title), genres: Object.keys(profile.weights).filter(k => profile.weights[k] > 0).sort((a, b) => profile.weights[b] - profile.weights[a]).slice(0, 5).map(k => profile.display[k]), tags: recommendationTopTags_(profile, 5) }, notice: notes.join(' '), aiUsed: aiUsed };
 }
 
 // ---- "Ilgilenmiyorum" ----
