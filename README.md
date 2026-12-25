@@ -6,7 +6,7 @@ Anime, manga, kitap, film, dizi ve K-Drama için Türkçe kişisel medya arşivi
 
 Siteyi açıp **Yeni Ekle** ile içerik ekleyin. Başlığı yazınca ücretsiz kaynaklardan kapak ve bilgiler aranır. Servis kullanılamıyorsa manuel kayıt her zaman kullanılabilir.
 
-Kayıtlar bu cihazın bu tarayıcısında **IndexedDB** veritabanına kaydedilir. Site herkese açıktır. Kütüphane yalnızca sen istersen, aşağıdaki GitHub yedeğiyle senin gizli depona gönderilir. Otomatik cihaz eşitleme veya Google hesabıyla giriş yoktur. Başka cihaza taşımak için **İçe / Dışa Aktar → Tam yedek** dosyasını indirin, hedef cihazda JSON içe aktarın. Tarayıcı site verilerini silmek kayıtları da siler; düzenli yedek alın.
+Kayıtlar bu cihazın bu tarayıcısında **IndexedDB** veritabanına kaydedilir. Site herkese açıktır. Kütüphane yalnızca sen istersen, aşağıdaki GitHub yedeğiyle senin gizli depona gönderilir. Cihazlar arası eşitleme isteğe bağlıdır ve aynı gizli depo üzerinden yapılır. Google hesabıyla giriş yoktur. Başka cihaza taşımak için **İçe / Dışa Aktar → Tam yedek** dosyasını indirin, hedef cihazda JSON içe aktarın. Tarayıcı site verilerini silmek kayıtları da siler; düzenli yedek alın.
 
 ## Öneri sistemi notları
 
@@ -60,3 +60,12 @@ Telefondaki arşiv bilgisayardakinden ayrıdır. Bilgisayarda **İçe / Dışa A
 - Her cihaz kendi dosyasına yazar (`yedek-bilgisayar.json`, `yedek-telefon.json`). Eski günler deponun commit geçmişinde durur ve aynı ekrandan geri yüklenebilir.
 - Geri yükleme mevcut arşivle birleştirir; silinenleri silmez.
 - Herkese açık depoya yedek gönderilmez. Token yalnızca bu tarayıcıda saklanır ve yedek dosyasına yazılmaz. Tokenın süresi dolunca yenisiyle tekrar bağla.
+
+## Cihazlar arası eşitleme
+
+Her cihazı aynı gizli depoya bağlayıp **Eşitlemeyi aç**'a bas. Değişiklikler birkaç saniye içinde gönderilir; diğer cihaz açılışta, ekrana dönünce ve iki dakikada bir çeker.
+
+- İlk açılışta iki cihazın kayıtları birleşir; aynı içerik tek kayda iner. Eşitleme açılmadan önce sildiğin bir kayıt, diğer cihazda duruyorsa geri gelir.
+- Aynı kaydın farklı alanlarını iki cihazda değiştirirsen ikisi de korunur; aynı alanı değiştirirsen daha yeni düzenlenen kayıt kazanır.
+- Kayıtların yarısından fazlasını silecek bir eşitleme durdurulur ve onay ister.
+- API anahtarları (TMDB tokenı, Gemini anahtarı) eşitlenmez. Eşitleme dosyası `esitleme.json`; eski halleri commit geçmişinde durur.

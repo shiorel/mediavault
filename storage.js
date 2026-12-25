@@ -1277,8 +1277,100 @@ return indices.map(i=>ranked[i]);
 
 async function searchRecommendationBooksPage_(query,page){const data=await fetchJson_('https://www.googleapis.com/books/v1/volumes?q='+encodeURIComponent(query)+'&maxResults=12&startIndex='+((page-1)*12)+'&printType=books',{});return (data.items||[]).map(x=>{const v=x.volumeInfo||{};return {type:'book',title:v.title||'',year:yearFromDate_(v.publishedDate),source:'googlebooks',sourceId:String(x.id),externalUrl:v.infoLink||'',imageUrl:v.imageLinks?String(v.imageLinks.thumbnail||'').replace('http://','https://'):'',totalProgress:Number(v.pageCount)||0,metadataJson:JSON.stringify({authors:v.authors||[],categories:v.categories||[],synopsis:v.description||'',isbn:isbnFrom_(v.industryIdentifiers)})};});}
 
-const handlers={getBootstrapData,saveItem,addSeenItem,deleteItem,bulkUpdateItems,getActivityPage,setTmdbToken,removeTmdbToken,exportLibrary,createLocalBackup,restoreJsonBackup,importMalXml,getCalendarData,saveReminder,enrichMissingCovers,refreshReleaseData,searchMetadataWithStatus,getPersonalRecommendations,dismissRecommendation,clearDismissed,clearRecommendationCache,getRecommendationState,backfillAnilistTags,getGeminiRecommendationConfig,setGeminiRecommendationKey,removeGeminiRecommendationKey};
-const mutations=new Set(['saveItem','addSeenItem','deleteItem','bulkUpdateItems','restoreJsonBackup','importMalXml','saveReminder','enrichMissingCovers','refreshReleaseData','dismissRecommendation','clearDismissed','backfillAnilistTags']);
+// ---- Cihazlar arası eşitleme: üç yönlü birleştirme (taban = son eşitlenen hal) ----
+function stable_(v){if(Array.isArray(v))return '['+v.map(stable_).join(',')+']';if(v&&typeof v==='object')return '{'+Object.keys(v).sort().map(k=>JSON.stringify(k)+':'+stable_(v[k])).join(',')+'}';return JSON.stringify(v)??'null';}
+const blank_=v=>v===undefined||v===null||v===''||v===0||v===false;
+function metaObject_(x){try{const m=JSON.parse(x.metadataJson||'{}');return m&&typeof m==='object'&&!Array.isArray(m)?m:{};}catch{return {};}}
+// updatedAt tek başına değişiklik sayılmaz.
+function content_(x){return stable_({...x,updatedAt:'',createdAt:'',metadataJson:metaObject_(x)});}
+// Yalnızca bir taraf değiştirdiyse o kazanır; ikisi de değiştirdiyse yeni olan.
+function pick_(b,l,r,hasBase,localNewer){
+ if(stable_(l)===stable_(r))return l;
+ if(hasBase){if(stable_(l)===stable_(b))return r;if(stable_(r)===stable_(b))return l;}
+ else{if(blank_(l))return r;if(blank_(r))return l;}
+ return localNewer?l:r;
+}
+function mergeItem_(b,l,r){
+ const localNewer=l.updatedAt>=r.updatedAt,out={...r};
+ for(const f of HEADERS)if(!['id','createdAt','updatedAt','metadataJson'].includes(f))out[f]=pick_(b?.[f],l[f],r[f],!!b,localNewer);
+ const mb=b?metaObject_(b):{},ml=metaObject_(l),mr=metaObject_(r),meta={};
+ for(const k of new Set([...Object.keys(ml),...Object.keys(mr)])){const v=pick_(mb[k],ml[k],mr[k],!!b,localNewer);if(v!==undefined)meta[k]=v;}
+ out.metadataJson=stable_(meta)===stable_(mr)?r.metadataJson:stable_(meta)===stable_(ml)?l.metadataJson:JSON.stringify(meta);
+ out.updatedAt=localNewer?l.updatedAt:r.updatedAt;
+ out.createdAt=[l.createdAt,r.createdAt].filter(Boolean).sort()[0]||'';
+ return out;
+}
+function sameIdentity_(x,y){
+ if(x.group!==y.group)return false;
+ const common=Object.keys(x.ids).filter(k=>y.ids[k]);
+ if(common.some(k=>x.ids[k]===y.ids[k]))return true;
+ if(common.length)return false;
+ if(x.year&&y.year&&x.year!==y.year)return false;
+ return x.titles.some(t=>y.titles.includes(t));
+}
+function mergeKeyed_(base,local,remote,keyOf){
+ const map=list=>new Map((Array.isArray(list)?list:[]).map(x=>[keyOf(x),x])),b=map(base),l=map(local),r=map(remote),out=[];
+ for(const key of new Set([...r.keys(),...l.keys()])){const mine=l.get(key),theirs=r.get(key);if(mine&&theirs)out.push(mine);else if(!b.has(key))out.push(mine||theirs);}
+ return out;
+}
+function mergeLibraries_(base,local,remote){
+ const map=list=>new Map((list||[]).map(x=>[x.id,normalizeItem_(x)])),b=map(base?.items),l=map(local.items),r=map(remote?.items),result=new Map();
+ for(const id of new Set([...r.keys(),...l.keys()])){
+  const was=b.get(id),mine=l.get(id),theirs=r.get(id);
+  if(mine&&theirs)result.set(id,mergeItem_(was,mine,theirs));
+  else{const only=mine||theirs;if(!was||content_(only)!==content_(was))result.set(id,only);}
+ }
+ // İki cihaza ayrı ayrı eklenen aynı içerik tek kayda iner; buluttaki kimlik korunur.
+ const fresh=[...result.keys()].filter(id=>!b.has(id)).sort((x,y)=>Number(r.has(x))-Number(r.has(y)));
+ const merged=new Set();
+ if(fresh.length){
+  const identity=new Map([...result].map(([id,x])=>[id,mediaIdentity_(x)]));
+  for(const id of fresh){
+   if(!result.has(id))continue;
+   const twin=[...result.keys()].find(other=>other!==id&&!(l.has(id)&&l.has(other))&&!(r.has(id)&&r.has(other))&&sameIdentity_(identity.get(id),identity.get(other)));
+   if(!twin)continue;
+   const keep=r.has(twin)||!r.has(id)?twin:id,drop=keep===id?twin:id;
+   result.set(keep,{...mergeItem_(undefined,result.get(drop),result.get(keep)),id:keep});result.delete(drop);merged.add(drop);
+  }
+ }
+ const activity=new Map();
+ for(const row of [...(remote?.activity||[]),...(local.activity||[])])if(row&&typeof row.id==='string')activity.set(row.id,row);
+ return {
+  items:[...result.values()],
+  activity:[...activity.values()].sort((x,y)=>String(x.at).localeCompare(String(y.at))),
+  dismissed:mergeKeyed_(base?.dismissed,local.dismissed,remote?.dismissed,d=>d.key),
+  removedLocal:[...l.keys()].filter(id=>!result.has(id)&&!merged.has(id)).length,
+  removedRemote:[...r.keys()].filter(id=>!result.has(id)&&!merged.has(id)).length,
+  localCount:l.size,remoteCount:r.size
+ };
+}
+const vault_=(mode,run)=>new Promise((resolve,reject)=>{const tx=db.transaction('vault',mode),req=run(tx.objectStore('vault'));tx.oncomplete=()=>resolve(req.result);tx.onerror=tx.onabort=()=>reject(new Error('Eşitleme bilgisi saklanamadı.'));});
+const comparable_=x=>stable_({items:(x.items||[]).map(i=>stable_(normalizeItem_(i))).sort(),activity:(x.activity||[]).map(a=>a.id).sort(),dismissed:(x.dismissed||[]).map(d=>d.key).sort()});
+async function syncMerge(remoteText,repo,force){
+ let remote=null;
+ if(remoteText!==null){
+  try{remote=JSON.parse(remoteText);}catch{throw new Error('GitHub’daki eşitleme dosyası okunamadı; üzerine yazılmadı.');}
+  if(!remote||!Array.isArray(remote.items))throw new Error('GitHub’daki eşitleme dosyası geçersiz; üzerine yazılmadı.');
+  remote.items.forEach(validateItem_);
+ }
+ const saved=await vault_('readonly',s=>s.get('syncbase'));
+ // Bulutta dosya yoksa taban yok sayılır; aksi halde her şey "silinmiş" görünürdü.
+ const base=remote&&saved&&saved.repo===repo?saved.data:null;
+ const out=mergeLibraries_(base,snapshot,remote);
+ const many=(removed,total)=>removed>=5&&removed>total/2;
+ if(!force&&(many(out.removedLocal,out.localCount)||many(out.removedRemote,out.remoteCount))){
+  throw new Error('SYNC_GUARD:Eşitleme '+Math.max(out.removedLocal,out.removedRemote)+' kaydı silecek, bu yüzden durduruldu. Silmeleri sen yaptıysan “Yine de eşitle”ye bas.');
+ }
+ const data={items:out.items,activity:out.activity,dismissed:out.dismissed};
+ const before=comparable_(snapshot),after=comparable_(data);
+ Object.assign(snapshot,data);
+ return {payload:JSON.stringify({version:2,kind:'sync',...data}),localChanged:before!==after,remoteChanged:!remote||comparable_(remote)!==after};
+}
+async function syncCommit(payload,repo){await vault_('readwrite',s=>s.put({repo,data:JSON.parse(payload)},'syncbase'));return true;}
+async function syncReset(){await vault_('readwrite',s=>s.delete('syncbase'));return true;}
+
+const handlers={syncMerge,syncCommit,syncReset,getBootstrapData,saveItem,addSeenItem,deleteItem,bulkUpdateItems,getActivityPage,setTmdbToken,removeTmdbToken,exportLibrary,createLocalBackup,restoreJsonBackup,importMalXml,getCalendarData,saveReminder,enrichMissingCovers,refreshReleaseData,searchMetadataWithStatus,getPersonalRecommendations,dismissRecommendation,clearDismissed,clearRecommendationCache,getRecommendationState,backfillAnilistTags,getGeminiRecommendationConfig,setGeminiRecommendationKey,removeGeminiRecommendationKey};
+const mutations=new Set(['syncMerge','saveItem','addSeenItem','deleteItem','bulkUpdateItems','restoreJsonBackup','importMalXml','saveReminder','enrichMissingCovers','refreshReleaseData','dismissRecommendation','clearDismissed','backfillAnilistTags']);
 let queue=ready;
 window.MediaVault=Object.freeze({call(fn,...args){if(!Object.hasOwn(handlers,fn))return Promise.reject(new Error('İşlem bulunamadı.'));const run=async()=>{
  await ready;
@@ -1286,7 +1378,7 @@ window.MediaVault=Object.freeze({call(fn,...args){if(!Object.hasOwn(handlers,fn)
  const execute=async()=>{
   snapshot=await new Promise((resolve,reject)=>{const get=db.transaction('vault').objectStore('vault').get('snapshot');get.onsuccess=()=>resolve(get.result||{version:2,items:[],activity:[]});get.onerror=reject;});
   const before=structuredClone(snapshot);
-  try{const result=await handlers[fn](...args);if(mutations.has(fn))await persist();return result;}catch(e){snapshot=before;throw e;}
+  try{const result=await handlers[fn](...args);if(mutations.has(fn)){await persist();if(fn!=='syncMerge')window.dispatchEvent(new CustomEvent('mv-changed'));}return result;}catch(e){snapshot=before;throw e;}
  };
  return navigator.locks?navigator.locks.request(DB_NAME,execute):execute();
 };const result=queue.then(run);queue=result.catch(()=>{});return result;}});
