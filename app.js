@@ -142,18 +142,20 @@ function emptyHtml(title,text){return `<div class="empty"><span class="big">◇<
 function renderImport(){
 $('#content').innerHTML=`<div class="page-head"><div><span class="eyebrow">VERİ YÖNETİMİ</span><h1>İçe / Dışa Aktar</h1><p>Arşivini taşı ve dosya olarak yedekle.</p></div></div>
 <div class="settings-grid">
+<section class="panel gh-panel" id="gh-backup"></section>
 <section class="panel"><h2>MyAnimeList içe aktar</h2><p>MAL'den indirdiğin anime veya manga XML dosyasını yükle. <b>.xml.gz</b> dosyası da tarayıcıda açılır.</p><div class="dropzone" id="mal-drop"><div style="font-size:32px">⇧</div><strong>XML veya XML.GZ dosyanı seç</strong><p>Mevcut kayıtlar MAL kimliğine göre güncellenir.</p><div class="action-row" style="justify-content:center"><button class="btn btn-primary" data-action="import-mal">Dosya Seç</button><button class="btn" data-action="enrich-covers">Eksik kapakları getir</button></div></div></section>
 <section class="panel"><h2>Dışa aktar</h2><p>Kütüphanenin tamamını taşınabilir JSON veya tablo uyumlu CSV olarak indir.</p><div class="action-row"><button class="btn" data-action="export" data-format="json">JSON indir</button><button class="btn" data-action="export" data-format="csv">CSV indir</button></div></section>
 <section class="panel"><h2>Tam yedek</h2><p>Kütüphaneni ve aktivite günlüğünü JSON dosyası olarak indir. Tarayıcı verilerini temizlemeden önce yedek al.</p><div class="action-row"><button class="btn btn-primary" data-action="backup">Şimdi Yedekle</button></div></section>
 <section class="panel"><h2>JSON yedeğini geri yükle</h2><p>Daha önce dışa aktardığın JSON dosyasını birleştirir. Aynı kaynak kimliğine sahip kayıtlar güncellenir.</p><button class="btn" data-action="restore-json">JSON Seç</button></section>
 </div>`;
+window.MVBackup?.mount($('#gh-backup'));
 const drop=$('#mal-drop'); ['dragenter','dragover'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('drag')})); ['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('drag')})); drop.addEventListener('drop',e=>{const f=e.dataTransfer.files[0];if(f)readImportFile(f,'mal')});
 }
 
 function renderSettings(){
 $('#content').innerHTML=`<div class="page-head"><div><span class="eyebrow">YAPILANDIRMA</span><h1>Ayarlar</h1><p>Dış servis bağlantıları ve uygulama bilgileri.</p></div></div><div class="settings-grid">
 <section class="panel"><h2>TMDB bağlantısı</h2><p>Film, dizi ve K-Drama araması için ücretsiz TMDB Read Access Token kullanılır. Token bu tarayıcının site verilerinde saklanır; Edge’i kapatıp açınca tekrar girmen gerekmez. Tarayıcı site verilerini temizlersen silinir. Kaynak dosyalarına veya GitHub’a gönderilmez.</p><div class="setting-field"><input class="field" id="tmdb-token" type="password" placeholder="eyJhbGciOiJIUzI1NiJ9…"><button class="btn btn-primary" data-action="save-token">Kaydet</button>${state.config.tmdbConfigured?'<button class="btn" data-action="remove-token">Tokenı kaldır</button>':''}</div><p class="hint">Durum: ${state.config.tmdbConfigured?'<span style="color:var(--green)">Bağlı</span>':'<span style="color:#fbbf24">Token bekleniyor</span>'}</p></section>
-<section class="panel"><h2>Gizlilik</h2><p>Site bağlantısı herkese açıktır. Kütüphane yalnızca bu tarayıcının yerel veritabanında saklanır; GitHub’a yüklenmez. Cihazlar arasında otomatik eşitleme yoktur. JSON yedeği ile taşıyabilirsin.</p><p class="hint">Depolama: Bu cihaz · Bu tarayıcı</p></section></div>`;
+<section class="panel"><h2>Gizlilik</h2><p>Site bağlantısı herkese açıktır. Kütüphane yalnızca bu tarayıcının yerel veritabanında saklanır; yalnızca İçe / Dışa Aktar’dan bağlarsan gizli GitHub depona yedeklenir. Cihazlar arasında otomatik eşitleme yoktur. Yedekle taşıyabilirsin.</p><p class="hint">Depolama: Bu cihaz · Bu tarayıcı</p></section></div>`;
 }
 
 function openEditor(item, preferredType, template){

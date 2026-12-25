@@ -6,7 +6,7 @@ Anime, manga, kitap, film, dizi ve K-Drama için Türkçe kişisel medya arşivi
 
 Siteyi açıp **Yeni Ekle** ile içerik ekleyin. Başlığı yazınca ücretsiz kaynaklardan kapak ve bilgiler aranır. Servis kullanılamıyorsa manuel kayıt her zaman kullanılabilir.
 
-Kayıtlar bu cihazın bu tarayıcısında **IndexedDB** veritabanına kaydedilir. Site herkese açıktır, kişisel kütüphaneler GitHub’a gönderilmez. Otomatik cihaz eşitleme veya Google hesabıyla giriş yoktur. Başka cihaza taşımak için **İçe / Dışa Aktar → Tam yedek** dosyasını indirin, hedef cihazda JSON içe aktarın. Tarayıcı site verilerini silmek kayıtları da siler; düzenli yedek alın.
+Kayıtlar bu cihazın bu tarayıcısında **IndexedDB** veritabanına kaydedilir. Site herkese açıktır. Kütüphane yalnızca sen istersen, aşağıdaki GitHub yedeğiyle senin gizli depona gönderilir. Otomatik cihaz eşitleme veya Google hesabıyla giriş yoktur. Başka cihaza taşımak için **İçe / Dışa Aktar → Tam yedek** dosyasını indirin, hedef cihazda JSON içe aktarın. Tarayıcı site verilerini silmek kayıtları da siler; düzenli yedek alın.
 
 ## Öneri sistemi notları
 
@@ -49,3 +49,14 @@ Resmî yayın belgesi: https://docs.github.com/en/pages/getting-started-with-git
 - iPhone (Safari): siteyi aç → Paylaş → **Ana Ekrana Ekle**.
 
 Telefondaki arşiv bilgisayardakinden ayrıdır. Bilgisayarda **İçe / Dışa Aktar → Tam yedek** al, dosyayı telefona gönder ve **JSON yedeğini geri yükle** ile içe aktar. iPhone'da ana ekrana eklenen uygulama Safari'den ayrı depolama kullanır; yedeği ana ekrandaki uygulamanın içinden yükle.
+
+## GitHub'a günlük yedek
+
+1. Gizli (Private) bir depo oluştur, örneğin `mediavault-yedek`.
+2. Yalnızca bu depoya erişen, **Contents: Read and write** izinli bir fine-grained token oluştur.
+3. Sitede **İçe / Dışa Aktar → GitHub'a günlük yedek** bölümünden bağla.
+
+- Yedek, site açıkken günde bir kez alınır. Siteyi açmadığın gün yedek alınmaz.
+- Her cihaz kendi dosyasına yazar (`yedek-bilgisayar.json`, `yedek-telefon.json`). Eski günler deponun commit geçmişinde durur ve aynı ekrandan geri yüklenebilir.
+- Geri yükleme mevcut arşivle birleştirir; silinenleri silmez.
+- Herkese açık depoya yedek gönderilmez. Token yalnızca bu tarayıcıda saklanır ve yedek dosyasına yazılmaz. Tokenın süresi dolunca yenisiyle tekrar bağla.

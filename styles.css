@@ -291,6 +291,18 @@ svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke
 .type-chips,.tabbar,.scrim{display:none}
 .insights-chart{max-width:100%}
 
+/* GitHub yedeği */
+.gh-panel{grid-column:1/-1}
+.gh-panel:empty{display:none}
+.gh-panel a{color:var(--atext)}
+.gh-steps{margin:0 0 16px;padding-left:20px;color:var(--muted);line-height:1.8}
+.gh-steps b{color:var(--text)}
+.gh-form{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.gh-form[hidden]{display:none}
+.gh-form input,.gh-form select{flex:1 1 180px;min-width:0;max-width:100%}
+#gh-restore{margin-top:14px}
+.gh-error{color:var(--red)}
+
 /* ===== Orta ekran (tablet) ===== */
 @media(max-width:1000px){
 .stats-grid{grid-template-columns:1fr 1fr}
@@ -384,6 +396,7 @@ nav#nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;overf
 .detail-title{font-size:21px}
 
 .setting-field{flex-wrap:wrap}
+.gh-form input,.gh-form select,.gh-form .btn{flex:1 1 100%}
 .setting-field input{min-width:0;flex:1 1 100%}
 .schedule-row{grid-template-columns:56px minmax(0,1fr)}
 .schedule-actions{grid-column:1/-1;justify-content:flex-start}
