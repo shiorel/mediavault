@@ -42,3 +42,10 @@ Depo kökünde `index.html`, `styles.css`, `app.js`, `storage.js` ve `.nojekyll`
 Göreli dosya yolları hem `kullanici.github.io/mediavault/` hem özel alan adlarında çalışır.
 
 Resmî yayın belgesi: https://docs.github.com/en/pages/getting-started-with-github-pages/configuring-a-publishing-source-for-your-github-pages-site
+
+## Telefonda kullanım
+
+- Android (Chrome): siteyi aç → ⋮ menüsü → **Ana ekrana ekle**.
+- iPhone (Safari): siteyi aç → Paylaş → **Ana Ekrana Ekle**.
+
+Telefondaki arşiv bilgisayardakinden ayrıdır. Bilgisayarda **İçe / Dışa Aktar → Tam yedek** al, dosyayı telefona gönder ve **JSON yedeğini geri yükle** ile içe aktar. iPhone'da ana ekrana eklenen uygulama Safari'den ayrı depolama kullanır; yedeği ana ekrandaki uygulamanın içinden yükle.

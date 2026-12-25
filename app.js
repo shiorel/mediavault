@@ -3,6 +3,7 @@
 'use strict';
 const TYPES = {anime:'Anime',manga:'Manga',book:'Kitap',movie:'Film',series:'Dizi',kdrama:'K-Drama'};
 const ICONS = {anime:'◉',manga:'◫',book:'▤',movie:'▶',series:'▣',kdrama:'◇'};
+const TYPE_SVG = {anime:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.200 6.800L21 12l-6.800 2.200L12 21l-2.200-6.800L3 12l6.800-2.200z"/></svg>',manga:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C10 4.500 7 4 3 4.500V19c4-.5 7 0 9 1.500 2-1.5 5-2 9-1.500V4.500C17 4 14 4.500 12 6zM12 6v14.500"/></svg>',book:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4a2 2 0 0 1 2-2h12v16H7a2 2 0 0 0-2 2zM5 20a2 2 0 0 0 2 2h12v-4"/></svg>',movie:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="M3 9l-.6-3.200L19.800 2.600l.7 3.400zM8 4.800l3 3.200M13.500 3.800l3 3.200"/></svg>',series:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 3l4 4 4-4"/></svg>',kdrama:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M21 12a8 8 0 0 1-11.500 7.200L4 21l1.800-5.500A8 8 0 1 1 21 12z"/><path d="M13 15.500s-3.500-2-3.500-4.500a1.900 1.900 0 0 1 3.500-1 1.900 1.900 0 0 1 3.500 1c0 2.500-3.500 4.500-3.500 4.500z"/></svg>'};
 const STATUSES = {planned:'Planlandı',in_progress:'Devam Ediyor',completed:'Tamamlandı',on_hold:'Beklemede',dropped:'Bırakıldı'};
 const state = {items:[],stats:{},config:{},view:'dashboard',type:'',query:'',status:'',genre:'',sort:'updated',layout:localStorage.getItem('mv-layout')||'grid',calendar:[]};
 const $ = (s, root=document) => root.querySelector(s);
@@ -26,13 +27,16 @@ updateCounts(); render();
 
 function bindShell() {
 $('#menu-toggle').addEventListener('click', () => $('#sidebar').classList.toggle('open'));
+$('#scrim').addEventListener('click', closeMenu);
+document.addEventListener('keydown', e => { if(e.key==='Escape') closeMenu(); });
+$('#tabbar').addEventListener('click', handleTabClick);
 $('#add-btn').addEventListener('click', () => openEditor());
 $('#global-search').addEventListener('input', e => { state.query=e.target.value; if(state.view==='dashboard') {state.view='library';state.type='';} render(); });
 $('#nav').addEventListener('click', e => {
 const btn=e.target.closest('.nav-item'); if(!btn)return;
 $$('.nav-item').forEach(x=>x.classList.remove('active')); btn.classList.add('active');
 state.type=btn.dataset.type||''; state.view=btn.dataset.view||(state.type?'library':'dashboard'); state.status=''; state.genre='';
-$('#sidebar').classList.remove('open'); if(state.view==='calendar'){server('getCalendarData',120).then(x=>{state.calendar=x||[];render()}).catch(err=>toast(err.message,'error'));} else render();
+closeMenu(); syncNav(); window.scrollTo(0,0); if(state.view==='calendar'){server('getCalendarData',120).then(x=>{state.calendar=x||[];render()}).catch(err=>toast(err.message,'error'));} else render();
 });
 $('#content').addEventListener('click', handleContentClick);
 }
@@ -41,7 +45,8 @@ function handleContentClick(e) {
 const action=e.target.closest('[data-action]');
 if(action){
 const a=action.dataset.action;
-if(a==='open-type'){state.view='library';state.type=action.dataset.type;activateTypeNav(state.type);render();}
+if(a==='recommend'){$('#nav [data-view="recommend"]').click();}
+if(a==='open-type'){state.view='library';state.type=action.dataset.type;state.status='';state.genre='';activateTypeNav(state.type);render();}
 if(a==='add')openEditor(null,action.dataset.type);
 if(a==='layout'){state.layout=action.dataset.layout;localStorage.setItem('mv-layout',state.layout);renderLibrary();}
 if(a==='export')doExport(action.dataset.format);
@@ -60,8 +65,24 @@ return;
 const card=e.target.closest('[data-item-id]'); if(card) openDetail(card.dataset.itemId);
 }
 
+function closeMenu(){$('#sidebar').classList.remove('open');}
+function handleTabClick(e){
+const btn=e.target.closest('[data-tab]'); if(!btn)return; const tab=btn.dataset.tab;
+if(tab==='menu'){$('#sidebar').classList.toggle('open');return;}
+closeMenu();
+if(tab==='add'){openEditor();return;}
+if(tab==='library'){state.view='library';state.type='';state.status='';state.genre='';render();window.scrollTo(0,0);return;}
+$('#nav [data-view="'+tab+'"]').click();
+}
+// Kenar menüsü ve alt çubuk her zaman açık olan ekranı göstersin.
+function syncNav(){
+$$('#nav .nav-item').forEach(x=>x.classList.toggle('active',state.view==='library'?!!state.type&&x.dataset.type===state.type:x.dataset.view===state.view));
+const tab=['dashboard','library','recommend'].includes(state.view)?state.view:'menu';
+$$('#tabbar [data-tab]').forEach(x=>{const on=x.dataset.tab===tab;x.classList.toggle('active',on);if(on&&tab!=='menu')x.setAttribute('aria-current','page');else x.removeAttribute('aria-current');});
+}
 function activateTypeNav(type){$$('.nav-item').forEach(x=>x.classList.toggle('active',x.dataset.type===type));}
 function render(){
+syncNav();
 if(state.view==='dashboard')renderDashboard();
 else if(state.view==='library'||state.view==='favorites')renderLibrary();
 else if(state.view==='calendar')renderCalendar();
@@ -77,18 +98,19 @@ function renderDashboard(){
 const s=state.stats, max=Math.max(1,...Object.values(s.byType||{}));
 const recent=[...state.items].sort((a,b)=>new Date(b.updatedAt)-new Date(a.updatedAt)).slice(0,6);
 $('#content').innerHTML=`
-<section class="hero"><div><span class="eyebrow">KİŞİSEL MEDYA ARŞİVİ</span><h1>Tekrar hoş geldin.</h1><p>İzlediğin, okuduğun ve keşfetmek istediğin her şey tek bir özel koleksiyonda.</p></div></section>
+<section class="hero"><div><span class="eyebrow">KİŞİSEL MEDYA ARŞİVİ</span><h1>Tekrar hoş geldin.</h1><p>İzlediğin, okuduğun ve keşfetmek istediğin her şey tek bir özel koleksiyonda.</p><div class="action-row hero-actions"><button class="btn btn-primary" data-action="recommend">Ne izlesem?</button><button class="btn" data-action="add">İçerik ekle</button></div></div>${heroArt()}</section>
 <div class="stats-grid">
 ${statCard('Toplam içerik',s.total||0,'Tüm koleksiyon')}${statCard('Tamamlanan',s.completed||0,'Bitirilen içerik')}${statCard('Ortalama puan',s.averageScore||'—','10 üzerinden')}${statCard('Favoriler',s.favorites||0,'Özel seçimlerin')}
 </div>
 <div class="section-head"><h2>Kategoriler</h2></div>
-<div class="quick-types">${Object.keys(TYPES).map(t=>`<button class="quick-type" data-action="open-type" data-type="${t}"><i>${ICONS[t]}</i><strong>${TYPES[t]}</strong><small>${(s.byType||{})[t]||0} kayıt</small></button>`).join('')}</div>
+<div class="quick-types">${Object.keys(TYPES).map(t=>`<button class="quick-type" data-action="open-type" data-type="${t}"><i>${TYPE_SVG[t]}</i><strong>${TYPES[t]}</strong><small>${(s.byType||{})[t]||0} kayıt</small></button>`).join('')}</div>
 <div class="settings-grid" style="margin-top:30px">
 <section><div class="section-head"><h2>Son güncellenenler</h2><a data-action="open-type" data-type="">Tümünü gör</a></div>${recent.length?`<div class="media-grid">${recent.map(cardHtml).join('')}</div>`:emptyHtml('Henüz kayıt yok','İlk içeriğini ekleyerek arşivini oluşturmaya başla.')}</section>
 <section class="panel"><h2>Kategori dağılımı</h2><p>Koleksiyonunun türlere göre görünümü.</p><div class="type-bars">${Object.keys(TYPES).map(t=>{const n=(s.byType||{})[t]||0;return `<div class="bar-col"><b>${n}</b><i style="height:${Math.max(3,n/max*100)}px"></i><span>${TYPES[t]}</span></div>`}).join('')}</div></section>
 </div>`;
 }
 
+function heroArt(){const covers=[...state.items].sort((x,y)=>new Date(y.updatedAt)-new Date(x.updatedAt)).map(x=>safeUrl(x.imageUrl)).filter(Boolean).slice(0,3);return covers.length?`<div class="hero-art" aria-hidden="true">${covers.map(u=>`<img src="${attr(u)}" alt="" referrerpolicy="no-referrer" onerror="this.remove()">`).join('')}</div>`:'';}
 function statCard(label,value,hint){return `<div class="stat-card"><span>${label}</span><strong>${value}</strong><em>${hint}</em></div>`;}
 
 function filteredItems(){
@@ -100,9 +122,11 @@ return [...arr].sort(sorters[state.sort]||sorters.updated);
 }
 
 function renderLibrary(){
+syncNav();
 const items=filteredItems(); const title=state.view==='favorites'?'Favoriler':(state.type?TYPES[state.type]:'Tüm Kütüphane');
 $('#content').innerHTML=`
 <div class="page-head"><div><span class="eyebrow">KÜTÜPHANE</span><h1>${title}</h1><p>${items.length} içerik gösteriliyor</p></div><button class="btn btn-primary" data-action="add" data-type="${state.type||''}">＋ İçerik Ekle</button></div>
+${state.view==='library'?typeChips():''}
 <div class="toolbar"><select id="status-filter"><option value="">Tüm durumlar</option>${Object.entries(STATUSES).map(([v,l])=>`<option value="${v}" ${state.status===v?'selected':''}>${l}</option>`).join('')}</select><select id="genre-filter"><option value="">Tüm türler</option>${allGenres().map(g=>`<option value="${esc(g)}" ${state.genre===g?'selected':''}>${esc(g)}</option>`).join('')}</select><select id="sort-select"><option value="updated">Son güncellenen</option><option value="title">Ada göre</option><option value="score">Puana göre</option><option value="year">Yıla göre</option></select><span class="spacer"></span><div class="view-toggle"><button data-action="layout" data-layout="grid" class="${state.layout==='grid'?'active':''}">▦</button><button data-action="layout" data-layout="list" class="${state.layout==='list'?'active':''}">☷</button></div></div>
 <div id="library-results">${items.length?(state.layout==='grid'?`<div class="media-grid">${items.map(cardHtml).join('')}</div>`:`<div class="media-list">${items.map(listHtml).join('')}</div>`):emptyHtml('Burada henüz içerik yok','Yeni bir kayıt ekleyebilir veya filtreleri değiştirebilirsin.')}</div>`;
 $('#status-filter').addEventListener('change',e=>{state.status=e.target.value;renderLibrary();});
@@ -110,6 +134,7 @@ $('#genre-filter').addEventListener('change',e=>{state.genre=e.target.value;rend
 $('#sort-select').value=state.sort; $('#sort-select').addEventListener('change',e=>{state.sort=e.target.value;renderLibrary();});
 }
 
+function typeChips(){return `<div class="type-chips">${[['','Tümü'],...Object.entries(TYPES)].map(([t,l])=>`<button type="button" data-action="open-type" data-type="${t}"${state.type===t?' class="active" aria-current="true"':''}>${l}</button>`).join('')}</div>`;}
 function cardHtml(x){const pct=x.totalProgress?Math.min(100,Number(x.progress)/Number(x.totalProgress)*100):0;return `<article class="media-card" data-item-id="${attr(x.id)}"><div class="poster">${x.imageUrl?`<img src="${attr(safeUrl(x.imageUrl))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.replaceWith(Object.assign(document.createElement('div'),{className:'poster-fallback',textContent:'${ICONS[x.type]||'◆'}'}))">`:`<div class="poster-fallback">${ICONS[x.type]||'◆'}</div>`}<span class="badge">${TYPES[x.type]||x.type}</span>${x.favorite?'<span class="heart">♥</span>':''}</div><div class="card-body"><h3 title="${attr(x.title)}">${esc(x.title)}</h3><div class="meta">${x.score?`<span class="score">★ ${x.score}</span><span>•</span>`:''}<span>${x.year||STATUSES[x.status]||''}</span></div>${x.totalProgress?`<div class="progress-bar" title="${x.progress}/${x.totalProgress}"><i style="width:${pct}%"></i></div>`:''}</div></article>`;}
 function listHtml(x){return `<article class="list-row" data-item-id="${attr(x.id)}">${x.imageUrl?`<img src="${attr(safeUrl(x.imageUrl))}" alt="" loading="lazy">`:'<div class="mini-poster"></div>'}<div class="list-title"><strong>${esc(x.title)}</strong><small>${x.year||'Yıl yok'} · ${TYPES[x.type]}</small></div><span class="pill">${STATUSES[x.status]||x.status}</span><span>${x.progress||0}${x.totalProgress?' / '+x.totalProgress:''}</span><span class="score">${x.score?'★ '+x.score:'—'}</span><span>${x.favorite?'♥':''}</span></article>`;}
 function emptyHtml(title,text){return `<div class="empty"><span class="big">◇</span><h3>${title}</h3><p>${text}</p></div>`;}
@@ -165,7 +190,7 @@ function applyMetadata(form,x){['title','originalTitle','year','totalProgress','
 
 async function saveForm(e,form){e.preventDefault();const btn=form.querySelector('[type=submit]');btn.disabled=true;btn.textContent='Kaydediliyor…';const fd=new FormData(form),x=Object.fromEntries(fd.entries());const tracking=parseMeta(x);tracking.completedAt=x.completedAt;tracking.durationMinutes=Number(x.durationMinutes||0);x.metadataJson=JSON.stringify(tracking);delete x.completedAt;delete x.durationMinutes;x.favorite=form.elements.favorite.checked;x.year=Number(x.year||0);x.score=Number(x.score||0);x.progress=Number(x.progress||0);x.totalProgress=Number(x.totalProgress||0);try{await server('saveItem',x);closeModal();await refresh();toast('Kayıt kaydedildi.','success');}catch(err){toast(err.message,'error');btn.disabled=false;btn.textContent='Kaydet';}}
 
-function openDetail(id){const x=state.items.find(i=>i.id===id);if(!x)return;let meta={};try{meta=JSON.parse(x.metadataJson||'{}')}catch(e){}modal(`<div class="modal"><div class="modal-head"><h2>İçerik Detayı</h2><button class="close" data-close>×</button></div><div class="modal-body"><div style="display:grid;grid-template-columns:150px 1fr;gap:22px">${x.imageUrl?`<img src="${attr(safeUrl(x.imageUrl))}" style="width:150px;border-radius:12px;aspect-ratio:2/3;object-fit:cover">`:`<div class="poster-fallback" style="border-radius:12px">${ICONS[x.type]}</div>`}<div><span class="eyebrow">${TYPES[x.type]}</span><h1 style="font-size:25px;margin:7px 0">${esc(x.title)}</h1><p class="hint">${esc(x.originalTitle||'')}${x.year?' · '+x.year:''}</p><div class="action-row" style="margin:16px 0"><span class="pill">${STATUSES[x.status]}</span>${x.score?`<span class="score">★ ${x.score}/10</span>`:''}${x.favorite?'<span style="color:#ff7790">♥ Favori</span>':''}</div><p class="hint">İlerleme: <b style="color:#fff">${x.progress||0}${x.totalProgress?' / '+x.totalProgress:''}</b></p>${meta.synopsis?`<p style="line-height:1.6;color:#b6bdcc;font-size:13px">${esc(meta.synopsis)}</p>`:''}${x.tags?`<p class="hint">Etiketler: ${esc(x.tags)}</p>`:''}${x.notes?`<div class="panel" style="padding:13px;margin-top:12px"><small class="hint">NOTLAR</small><p style="white-space:pre-wrap;margin:7px 0">${esc(x.notes)}</p></div>`:''}</div></div><div class="action-row" style="justify-content:flex-end;margin-top:22px">${x.externalUrl?`<a class="btn" href="${attr(safeUrl(x.externalUrl))}" target="_blank" rel="noopener">Kaynağı aç ↗</a>`:''}<button class="btn btn-primary" id="edit-detail">Düzenle</button></div></div></div>`);$('#edit-detail').onclick=()=>{closeModal();openEditor(x)};}
+function openDetail(id){const x=state.items.find(i=>i.id===id);if(!x)return;let meta={};try{meta=JSON.parse(x.metadataJson||'{}')}catch(e){}modal(`<div class="modal"><div class="modal-head"><h2>İçerik Detayı</h2><button class="close" data-close>×</button></div><div class="modal-body"><div class="detail-layout">${x.imageUrl?`<img src="${attr(safeUrl(x.imageUrl))}" class="detail-cover" alt="" referrerpolicy="no-referrer">`:`<div class="poster-fallback detail-cover">${ICONS[x.type]}</div>`}<div><span class="eyebrow">${TYPES[x.type]}</span><h1 class="detail-title">${esc(x.title)}</h1><p class="hint">${esc(x.originalTitle||'')}${x.year?' · '+x.year:''}</p><div class="action-row" style="margin:16px 0"><span class="pill">${STATUSES[x.status]}</span>${x.score?`<span class="score">★ ${x.score}/10</span>`:''}${x.favorite?'<span style="color:#ff7790">♥ Favori</span>':''}</div><p class="hint">İlerleme: <b style="color:#fff">${x.progress||0}${x.totalProgress?' / '+x.totalProgress:''}</b></p>${meta.synopsis?`<p style="line-height:1.6;color:#b6bdcc;font-size:13px">${esc(meta.synopsis)}</p>`:''}${x.tags?`<p class="hint">Etiketler: ${esc(x.tags)}</p>`:''}${x.notes?`<div class="panel" style="padding:13px;margin-top:12px"><small class="hint">NOTLAR</small><p style="white-space:pre-wrap;margin:7px 0">${esc(x.notes)}</p></div>`:''}</div></div><div class="action-row" style="justify-content:flex-end;margin-top:22px">${x.externalUrl?`<a class="btn" href="${attr(safeUrl(x.externalUrl))}" target="_blank" rel="noopener">Kaynağı aç ↗</a>`:''}<button class="btn btn-primary" id="edit-detail">Düzenle</button></div></div></div>`);$('#edit-detail').onclick=()=>{closeModal();openEditor(x)};}
 
 async function removeItem(id){if(!confirm('Bu kaydı kalıcı olarak silmek istediğine emin misin?'))return;try{await server('deleteItem',id);closeModal();await refresh();toast('Kayıt silindi.','success')}catch(err){toast(err.message,'error')}}
 function modal(html){$('#modal-root').innerHTML=`<div class="modal-backdrop">${html}</div>`;const root=$('#modal-root');$$('[data-close]',root).forEach(x=>x.onclick=closeModal);$('.modal-backdrop',root).addEventListener('click',e=>{if(e.target.classList.contains('modal-backdrop'))closeModal()});}
@@ -300,7 +325,9 @@ if(wanted){const run=lastRecommendationRun,match=likeItems().find(x=>recTitleKey
 if(match)values.likeId=match.id;
 else if(run&&run.params.likeItem&&recTitleKey(run.params.likeItem.title)===wanted)values.likeItem=run.params.likeItem;
 else{toast('“Şuna benzesin” için listeden arşivindeki bir başlığı seç.','error');return;}}
-runRecommendations(values);};
+runRecommendations(values);
+// Telefonda form uzun: sonuçlar görünsün diye aşağı kaydır.
+if(window.matchMedia('(max-width:760px)').matches)$('#recommend-result').scrollIntoView({behavior:'smooth',block:'start'});};
 }
 
 function downloadFile(out){const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([out.content],{type:out.mimeType}));a.download=out.filename;a.click();setTimeout(()=>URL.revokeObjectURL(a.href),1000);}
