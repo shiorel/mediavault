@@ -3,7 +3,11 @@
 <head>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Media Vault</title>
-<meta name="description" content="Anime, manga, kitap, film ve diziler için kişisel medya arşivi.">
+<meta name="description" content="Anime, manga, manhwa, light novel, kitap, film ve diziler için kişisel medya arşivi.">
+<meta property="og:title" content="Media Vault — Kişisel Medya Arşivi">
+<meta property="og:description" content="Anime, manga, manhwa, light novel, kitap, film ve diziler için gizlilik odaklı kişisel medya arşivi.">
+<meta property="og:type" content="website">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data: blob: https: http:; connect-src 'self' https://graphql.anilist.co https://api.tenrai.org https://kitsu.io https://api.themoviedb.org https://api.tvmaze.com https://itunes.apple.com https://www.googleapis.com https://openlibrary.org https://generativelanguage.googleapis.com https://api.github.com; object-src 'none'; base-uri 'self'; form-action 'self'">
 <meta charset="utf-8">
 <meta name="color-scheme" content="dark">
 <meta name="theme-color" content="#08090d">
@@ -16,7 +20,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500..800&family=DM+Sans:opsz,wght@9..40,400..700&display=swap">
-<link rel="stylesheet" href="./styles.css?v=sync-20261225-1">
+<link rel="stylesheet" href="./styles.css?v=v3-20261225-1">
 </head>
 <body>
 <div id="app" class="app-shell">
@@ -27,6 +31,8 @@
 <p class="nav-label">KÜTÜPHANE</p>
 <button class="nav-item" data-type="anime"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.200 6.800L21 12l-6.800 2.200L12 21l-2.200-6.800L3 12l6.800-2.200z"/></svg></span> Anime <b id="count-anime">0</b></button>
 <button class="nav-item" data-type="manga"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 6C10 4.500 7 4 3 4.500V19c4-.5 7 0 9 1.500 2-1.5 5-2 9-1.500V4.500C17 4 14 4.500 12 6zM12 6v14.500"/></svg></span> Manga <b id="count-manga">0</b></button>
+<button class="nav-item" data-type="manhwa"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="6" y="3" width="12" height="18" rx="2"/><path d="M9 8h6M9 12h6M9 16h4"/></svg></span> Manhwa <b id="count-manhwa">0</b></button>
+<button class="nav-item" data-type="novel"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v16H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M8 7h8M8 11h6"/></svg></span> Light Novel <b id="count-novel">0</b></button>
 <button class="nav-item" data-type="book"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4a2 2 0 0 1 2-2h12v16H7a2 2 0 0 0-2 2zM5 20a2 2 0 0 0 2 2h12v-4"/></svg></span> Kitap <b id="count-book">0</b></button>
 <button class="nav-item" data-type="movie"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="9" width="18" height="12" rx="2"/><path d="M3 9l-.6-3.200L19.800 2.600l.7 3.400zM8 4.800l3 3.200M13.500 3.800l3 3.200"/></svg></span> Film <b id="count-movie">0</b></button>
 <button class="nav-item" data-type="series"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="7" width="18" height="13" rx="2"/><path d="M8 3l4 4 4-4"/></svg></span> Dizi <b id="count-series">0</b></button>
@@ -38,10 +44,14 @@
 <button class="nav-item" data-view="year"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.700 5.600 6.100.8-4.500 4.200 1.100 6.100L12 16.800l-5.400 2.900 1.100-6.100-4.500-4.200 6.100-.8z"/></svg></span> Yıllık Özet</button>
 <button class="nav-item" data-view="activity"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg></span> Aktivite Günlüğü</button>
 <button class="nav-item" data-view="recommend"><span><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="16" height="16" rx="4"/><path d="M9 9h.01M15 9h.01M12 12h.01M9 15h.01M15 15h.01"/></svg></span> Ne izlesem / okusam?</button>
+</nav>
+<div class="sidebar-footer">
+<div class="sidebar-utils">
 <button class="nav-item" data-view="import"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 20V4M3 8l4-4 4 4M17 4v16M13 16l4 4 4-4"/></svg></span> İçe / Dışa Aktar</button>
 <button class="nav-item" data-view="settings"><span><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h10M18 18h2"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="16" cy="18" r="2"/></svg></span> Ayarlar</button>
-</nav>
+</div>
 <div class="sidebar-user"><span id="user-avatar">S</span><div><strong>Yerel arşiv</strong><small id="user-email">Bu tarayıcıda kayıtlı</small></div></div>
+</div>
 </aside>
 <div class="scrim" id="scrim"></div>
 
@@ -65,9 +75,9 @@
 <div id="toast-region" class="toast-region" aria-live="polite"></div>
 <div id="modal-root"></div>
 <input type="file" id="file-input" hidden>
-<script src="./storage.js?v=sync-20261225-1"></script>
-<script src="./github-backup.js?v=sync-20261225-1"></script>
-<script src="./app.js?v=sync-20261225-1"></script>
+<script src="./storage.js?v=v3-20261225-1"></script>
+<script src="./github-backup.js?v=v3-20261225-1"></script>
+<script src="./app.js?v=v3-20261225-1"></script>
 </body>
 </html>
 
