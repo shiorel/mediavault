@@ -14,6 +14,20 @@ const safeUrl = value => {try{const u=new URL(value);return ['https:','http:'].i
 
 function server(fn, ...args) { return window.MediaVault.call(fn, ...args); }
 
+// Arşivde "Dizi" altında kalan Çin dizilerini K-Drama'ya taşı.
+let movingDramas=false;
+async function moveChineseDramas(){
+const pending=state.items.some(x=>{if(x.type!=='series')return false;const m=parseMeta(x);return !m.originChecked&&(m.language||m.originalLanguage||m.originCountry||(x.source==='tmdb'&&state.config.tmdbConfigured));});
+if(!pending||movingDramas)return;
+movingDramas=true;
+try{
+let moved=0;
+for(let round=0;round<40;round++){const out=await server('moveChineseDramas');moved+=out.moved;if(!out.remaining)break;}
+if(moved){await refresh();toast(moved+' Çin dizisi K-Drama’ya taşındı.','success');}
+}catch(e){}finally{movingDramas=false;}
+}
+// Geri yükleme ya da eşitlemeyle gelen kayıtlar da taşınsın.
+document.addEventListener('mv-items',()=>setTimeout(moveChineseDramas,0));
 async function init() {
 bindShell();
 try {
@@ -22,6 +36,7 @@ state.items = data.items || []; state.stats = data.stats || {}; state.config = d
 $('#user-email').textContent = state.config.userEmail || 'Bu tarayıcıda kayıtlı';
 $('#user-avatar').textContent = (state.config.userEmail || 'S').charAt(0).toUpperCase();
 updateCounts(); render();
+moveChineseDramas();
 } catch (err) { showFatal(err); }
 }
 
@@ -293,7 +308,7 @@ $('#metadata-go',overlay).onclick=run;$('#metadata-query',overlay).addEventListe
 
 function applyMetadata(form,x){['title','originalTitle','year','totalProgress','imageUrl','source','sourceId','externalUrl'].forEach(k=>{if(form.elements[k]&&x[k]!==undefined)form.elements[k].value=x[k]||''});form.elements.metadataJson.value=JSON.stringify(x.metadataJson||{});const box=$('#selected-source');box.style.display='block';box.innerHTML=selectedSourceHtml(x);toast('Kapak ve bilgiler forma eklendi.','success');}
 
-async function saveForm(e,form){e.preventDefault();const btn=form.querySelector('[type=submit]');btn.disabled=true;btn.textContent='Kaydediliyor…';const fd=new FormData(form),x=Object.fromEntries(fd.entries());const tracking=parseMeta(x);tracking.completedAt=x.completedAt;tracking.durationMinutes=Number(x.durationMinutes||0);x.metadataJson=JSON.stringify(tracking);delete x.completedAt;delete x.durationMinutes;x.favorite=form.elements.favorite.checked;x.year=Number(x.year||0);x.score=Number(x.score||0);x.progress=Number(x.progress||0);x.totalProgress=Number(x.totalProgress||0);try{await server('saveItem',x);closeModal();await refresh();toast('Kayıt kaydedildi.','success');}catch(err){toast(err.message,'error');btn.disabled=false;btn.textContent='Kaydet';}}
+async function saveForm(e,form){e.preventDefault();const btn=form.querySelector('[type=submit]');btn.disabled=true;btn.textContent='Kaydediliyor…';const fd=new FormData(form),x=Object.fromEntries(fd.entries());const tracking=parseMeta(x);tracking.completedAt=x.completedAt;tracking.durationMinutes=Number(x.durationMinutes||0);x.metadataJson=JSON.stringify(tracking);delete x.completedAt;delete x.durationMinutes;x.favorite=form.elements.favorite.checked;x.year=Number(x.year||0);x.score=Number(x.score||0);x.progress=Number(x.progress||0);x.totalProgress=Number(x.totalProgress||0);try{const saved=await server('saveItem',x);closeModal();await refresh();toast(x.type==='series'&&saved&&saved.type==='kdrama'?'Çin dizisi olduğu için K-Drama’ya kaydedildi.':'Kayıt kaydedildi.','success');}catch(err){toast(err.message,'error');btn.disabled=false;btn.textContent='Kaydet';}}
 
 function openDetail(id){const x=state.items.find(i=>i.id===id);if(!x)return;let meta={};try{meta=JSON.parse(x.metadataJson||'{}')}catch(e){}modal(`<div class="modal"><div class="modal-head"><h2>İçerik Detayı</h2><button class="close" data-close>×</button></div><div class="modal-body"><div class="detail-layout">${x.imageUrl?`<img src="${attr(safeUrl(x.imageUrl))}" class="detail-cover" alt="" referrerpolicy="no-referrer">`:`<div class="poster-fallback detail-cover">${ICONS[x.type]}</div>`}<div><span class="eyebrow">${TYPES[x.type]}</span><h1 class="detail-title">${esc(x.title)}</h1><p class="hint">${esc(x.originalTitle||'')}${x.year?' · '+x.year:''}</p><div class="action-row" style="margin:16px 0"><span class="pill">${STATUSES[x.status]}</span>${x.score?`<span class="score">★ ${x.score}/10</span>`:''}${x.favorite?'<span style="color:#ff7790">♥ Favori</span>':''}</div><p class="hint">İlerleme: <b style="color:#fff">${x.progress||0}${x.totalProgress?' / '+x.totalProgress:''}</b></p>${meta.synopsis?`<p style="line-height:1.6;color:#b6bdcc;font-size:13px">${esc(meta.synopsis)}</p>`:''}${x.tags?`<p class="hint">Etiketler: ${esc(x.tags)}</p>`:''}${x.notes?`<div class="panel" style="padding:13px;margin-top:12px"><small class="hint">NOTLAR</small><p style="white-space:pre-wrap;margin:7px 0">${esc(x.notes)}</p></div>`:''}</div></div><div class="action-row" style="justify-content:flex-end;margin-top:22px">${x.externalUrl?`<a class="btn" href="${attr(safeUrl(x.externalUrl))}" target="_blank" rel="noopener">Kaynağı aç ↗</a>`:''}<button class="btn btn-primary" id="edit-detail">Düzenle</button></div></div></div>`);$('#edit-detail').onclick=()=>{closeModal();openEditor(x)};}
 
@@ -310,11 +325,32 @@ function parseMeta(x){try{return JSON.parse(x.metadataJson||'{}')||{}}catch(e){r
 function genresForItem(x){const m=parseMeta(x);const values=[...(m.genres||[]),...(m.categories||[]),...(String(x.tags||'').split(',').map(v=>v.trim()).filter(Boolean))];return values.filter((v,i,a)=>v&&a.indexOf(v)===i)}
 function allGenres(){return [...new Set(state.items.flatMap(genresForItem))].sort((a,b)=>a.localeCompare(b,'tr'))}
 function recommendationGenreKey(value){const key=String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('tr').replace(/ı/g,'i').replace(/[^\p{L}\p{N}]+/gu,' ').trim();return REC_GENRE_ALIASES[key]||key}
-const REC_GENRE_ALIASES={romantik:'romance',romantic:'romance',dram:'drama',komedi:'comedy',aksiyon:'action',macera:'adventure',fantastik:'fantasy',korku:'horror',gizem:'mystery',gerilim:'thriller','bilim kurgu':'sci fi',fantazi:'fantasy',suc:'crime',animasyon:'animation',aile:'family',belgesel:'documentary',savas:'war',tarih:'history',spor:'sports',muzik:'music',psikolojik:'psychological','dogaustu':'supernatural',cocuk:'kids','vahsi bati':'western','pembe dizi':'soap'};
+const REC_GENRE_ALIASES={romantik:'romance',romantic:'romance',dram:'drama',komedi:'comedy',aksiyon:'action',macera:'adventure',fantastik:'fantasy',korku:'horror',gizem:'mystery',gerilim:'thriller','bilim kurgu':'sci fi',fantazi:'fantasy',suc:'crime',animasyon:'animation',aile:'family',belgesel:'documentary',savas:'war',tarih:'history',gerceklik:'reality',cocuklar:'kids',bati:'western',politik:'politics',haber:'news',spor:'sports',muzik:'music',psikolojik:'psychological','dogaustu':'supernatural',cocuk:'kids','vahsi bati':'western','pembe dizi':'soap'};
 const REC_ANIME_GENRES=['Action','Adventure','Comedy','Drama','Ecchi','Fantasy','Horror','Mahou Shoujo','Mecha','Music','Mystery','Psychological','Romance','Sci-Fi','Slice of Life','Sports','Supernatural','Thriller'];
 const REC_DEFAULT_GENRES={anime:REC_ANIME_GENRES,manga:REC_ANIME_GENRES,manhwa:REC_ANIME_GENRES,novel:REC_ANIME_GENRES,movie:['Aksiyon','Animasyon','Komedi','Dram','Korku','Gerilim','Romantik','Suç','Gizem'],series:['Animasyon','Komedi','Dram','Suç','Gizem'],kdrama:['Komedi','Dram','Suç','Gizem'],book:[]};
 // Tür listesi seçili kategoriye (ve liste modunda yalnızca o kapsama) göre oluşur.
-function recommendationGenreOptions(type,scope){const isLibrary=scope==='library'||scope==='planned',plannedOnly=scope==='planned';const items=state.items.filter(x=>x.type===type&&(!isLibrary||(plannedOnly?['planned']:['planned','in_progress','on_hold']).includes(x.status)));const values=items.flatMap(genresForItem).concat(isLibrary?[]:REC_DEFAULT_GENRES[type]||[]);const unique=new Map();values.forEach(value=>{const key=recommendationGenreKey(value);if(key&&!unique.has(key))unique.set(key,{value:key==='romance'?'Romantik':value,label:key==='romance'?'Romantik':value})});return [...unique.values()].sort((a,b)=>a.label.localeCompare(b.label,'tr'))}
+function recommendationGenreOptions(type,scope){
+const isLibrary=scope==='library'||scope==='planned',plannedOnly=scope==='planned';
+const items=state.items.filter(x=>x.type===type&&(!isLibrary||(plannedOnly?['planned']:['planned','in_progress','on_hold']).includes(x.status)));
+const animeLike=['anime','manga','manhwa','novel'].includes(type),screenLike=['movie','series','kdrama'].includes(type),catalog=window.MVGenres;
+const own=items.flatMap(genresForItem).flatMap(v=>String(v).split(/\s*&\s*/));
+// Listendekiler modunda kayıtların etiketleri de seçilebilsin.
+if(isLibrary||animeLike)items.forEach(x=>(parseMeta(x).anilistTags||[]).forEach(t=>{if(Array.isArray(t)&&Number(t[1])>=40)own.push(String(t[0]));}));
+const ownKeys=new Set(own.map(recommendationGenreKey)),used=new Set(),groups=[];
+const add=(title,rows)=>{const list=[];rows.forEach(([value,label])=>{const key=recommendationGenreKey(value);if(key&&!used.has(key)&&(!isLibrary||ownKeys.has(key))){used.add(key);list.push({value,label});}});if(list.length)groups.push({title,list});};
+const byLabel=rows=>rows.sort((a,b)=>a[1].localeCompare(b[1],'tr'));
+if(animeLike){
+add('Türler',byLabel(REC_ANIME_GENRES.map(g=>g==='Romance'?['Romantik','Romantik']:[g,g])));
+const live=new Set(catalog.allTags);
+add('Popüler etiketler',byLabel(catalog.animeTags.filter(([name])=>!live.size||live.has(name))));
+}else if(screenLike){
+add('Türler',byLabel(catalog.screen.filter(g=>type==='movie'?g[0]!=='Talk'&&g[0]!=='Haber'&&g[0]!=='Pembe Dizi':g[0]!=='TV Filmi').map(g=>[g[0],g[0]])));
+add('Temalar',byLabel(catalog.themes.map(row=>[row[0],row[1]])));
+}else add('Türler',byLabel(catalog.books.map(row=>[row[0],row[1]])));
+add('Arşivindekiler',byLabel(own.filter(Boolean).map(v=>[v,v])));
+if(animeLike)add('Tüm AniList etiketleri',catalog.allTags.map(name=>[name,name]));
+return groups;
+}
 function renderCalendar(){
 const rows=state.calendar||[];
 $('#content').innerHTML=`<div class="page-head"><div><span class="eyebrow">YAYIN TAKVİMİ</span><h1>Bölüm ve sezon takvimi</h1><p>Takip ettiğin içeriklerin yaklaşan yayınlarını ve hatırlatmalarını yönet.</p></div><div class="action-row"><button class="btn" data-action="refresh-schedule">Yayın bilgilerini yenile</button></div></div><div class="panel"><p class="hint">Takvim verisi AniList ve TMDB'den alınır. Bir kaydın yayın tarihi varsa ICS dosyası indirip Google Takvim, Apple Takvim veya Outlook’a aktarabilirsin. İşaretini kapatmak dış takvimdeki etkinliği silmez.</p>${rows.length?`<div class="schedule-list">${rows.map(r=>{const d=new Date(r.date);const date=d.toLocaleString('tr-TR',{dateStyle:'medium',timeStyle:'short'});return `<div class="schedule-row"><div class="schedule-date"><strong>${d.toLocaleDateString('tr-TR',{day:'2-digit'})}</strong><span>${d.toLocaleDateString('tr-TR',{month:'short'})}</span></div><div class="schedule-info"><strong>${esc(r.title)}</strong><small>${TYPES[r.type]||r.type}${r.episode?' · Bölüm '+r.episode:''}${r.season?' · Sezon '+r.season:''} · ${date}</small><small>${(r.genres||[]).map(esc).join(' · ')}</small></div><div class="schedule-actions">${r.episode?`<button class="btn btn-small" data-action="reminder" data-id="${attr(r.id)}" data-kind="episode" data-enabled="${r.reminderEpisode}">${r.reminderEpisode?'✓ Bölüm hatırlatması':'Bölüm hatırlat'}</button>`:''}${r.season?`<button class="btn btn-small" data-action="reminder" data-id="${attr(r.id)}" data-kind="season" data-enabled="${r.reminderSeason}">${r.reminderSeason?'✓ Sezon hatırlatması':'Sezon hatırlat'}</button>`:''}</div></div>`}).join('')}</div>`:emptyHtml('Yaklaşan yayın bulunamadı','Yayın bilgilerini yenile düğmesine basarak kayıtlarını kontrol edebilirsin.')}</div>`;
@@ -357,7 +393,7 @@ async function recommendMaintenance(){const token=++recMaintToken,alive=()=>toke
 let lastRecommendationRun=null;
 const REC_SCREEN_GENRES=['Aksiyon','Macera','Animasyon','Komedi','Suç','Belgesel','Dram','Aile','Fantastik','Bilim Kurgu','Korku','Gizem','Romantik','Gerilim','Tarih','Müzik','Savaş','Vahşi Batı','Çocuk','Reality','Pembe Dizi','Talk'];
 // Hariç tutulacaklar: kategori fark etmeksizin tüm tanıdık türler + kütüphanendekiler + zaten işaretli olanlar.
-function recommendationExcludeOptions(type,excluded){const base=['anime','manga','manhwa','novel'].includes(type)?REC_ANIME_GENRES:type==='book'?[]:REC_SCREEN_GENRES;const values=base.concat(state.items.filter(x=>x.type===type).flatMap(genresForItem).flatMap(v=>String(v).split(/\s*&\s*/)));const unique=new Map();values.forEach(value=>{const key=recommendationGenreKey(value);if(key&&!unique.has(key))unique.set(key,key==='romance'?'Romantik':value)});excluded.forEach((label,key)=>{if(!unique.has(key))unique.set(key,label)});return [...unique].sort((a,b)=>a[1].localeCompare(b[1],'tr'))}
+function recommendationExcludeOptions(type,excluded){const animeLike=['anime','manga','manhwa','novel'].includes(type);const base=animeLike?REC_ANIME_GENRES:type==='book'?window.MVGenres.books.map(b=>b[0]):REC_SCREEN_GENRES;const values=base.concat(state.items.filter(x=>x.type===type).flatMap(genresForItem).flatMap(v=>String(v).split(/\s*&\s*/)));const unique=new Map();values.forEach(value=>{const key=recommendationGenreKey(value);if(key&&!unique.has(key))unique.set(key,key==='romance'?'Romantik':value)});excluded.forEach((label,key)=>{if(!unique.has(key))unique.set(key,label)});return [...unique].sort((a,b)=>a[1].localeCompare(b[1],'tr'))}
 function loadRecommendationForm(){try{return JSON.parse(localStorage.getItem('mv-rec-form'))||{};}catch(e){return {};}}
 function saveRecommendationForm(form,exclude){try{const values=Object.fromEntries(new FormData(form));delete values.useGemini;delete values.like;values.hiddenGems=form.elements.hiddenGems.checked;values.exclude=exclude;localStorage.setItem('mv-rec-form',JSON.stringify(values));}catch(e){}}
 function paintRecommendations(){
@@ -410,8 +446,10 @@ const paintExcludeList=()=>{$('#rec-exclude-list').innerHTML=recommendationExclu
 const save=()=>saveRecommendationForm(form,[...excluded.values()]);
 $('#rec-exclude-clear').onclick=()=>{excluded.clear();paintExcludeList();save();};
 const likeItems=()=>{const type=form.elements.type.value;const reading=['manga','manhwa','novel'].includes(type);return state.items.filter(x=>reading?['manga','manhwa','novel'].includes(x.type):x.type===type);};
-const syncFields=wanted=>{$('#rec-like-list').innerHTML=likeItems().map(x=>`<option value="${attr(x.title)}"></option>`).join('');const type=form.elements.type.value,genre=form.elements.genre,options=recommendationGenreOptions(type,form.elements.scope.value);genre.innerHTML='<option value="">Tümü</option>'+options.map(g=>`<option value="${attr(g.value)}">${esc(g.label)}</option>`).join('');genre.value=options.some(g=>g.value===wanted)?wanted:'';const timed=['anime','movie','series','kdrama'].includes(type);form.elements.maxMinutes.closest('label').hidden=!timed;if(!timed)form.elements.maxMinutes.value='';const hasUnits=type!=='movie';form.elements.maxUnits.closest('label').hidden=!hasUnits;if(!hasUnits)form.elements.maxUnits.value='';$('#rec-diversity-value').textContent='%'+form.elements.diversity.value;paintExcludeList();};
+const syncFields=wanted=>{$('#rec-like-list').innerHTML=likeItems().map(x=>`<option value="${attr(x.title)}"></option>`).join('');const type=form.elements.type.value,genre=form.elements.genre,groups=recommendationGenreOptions(type,form.elements.scope.value),options=groups.flatMap(g=>g.list);genre.innerHTML='<option value="">Tümü</option>'+groups.map(g=>`<optgroup label="${attr(g.title)}">${g.list.map(o=>`<option value="${attr(o.value)}">${esc(o.label)}</option>`).join('')}</optgroup>`).join('');genre.value=options.some(g=>g.value===wanted)?wanted:'';const timed=['anime','movie','series','kdrama'].includes(type);form.elements.maxMinutes.closest('label').hidden=!timed;if(!timed)form.elements.maxMinutes.value='';const hasUnits=type!=='movie';form.elements.maxUnits.closest('label').hidden=!hasUnits;if(!hasUnits)form.elements.maxUnits.value='';$('#rec-diversity-value').textContent='%'+form.elements.diversity.value;paintExcludeList();};
 syncFields(saved.genre);
+// Güncel AniList etiketleri gelince listeyi tazele (seçim korunur).
+window.MVGenres.loadAniListTags().then(fresh=>{if(fresh&&form.isConnected)syncFields(form.elements.genre.value||saved.genre);});
 form.elements.type.onchange=()=>{form.elements.like.value='';syncFields(form.elements.genre.value);};
 form.elements.scope.onchange=()=>syncFields(form.elements.genre.value);
 form.oninput=form.onchange=e=>{const t=e.target;if(t===form.elements.diversity)$('#rec-diversity-value').textContent='%'+t.value;

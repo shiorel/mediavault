@@ -67,9 +67,9 @@ function getStats(){const items=listItems(),scored=items.filter(x=>x.score>0),st
 function getBootstrapData(){return {items:listItems(),stats:getStats(),config:{appName:APP_NAME,tmdbConfigured:!!properties.getProperty('TMDB_TOKEN'),userEmail:'Bu tarayıcıda kayıtlı'}};}
 function logActivity(before,after,now){const row=activityRecord_(before,after,now);if(row.action!=='updated'||row.changesJson!=='{}')snapshot.activity.push(row);}
 function saveRecord(raw,isBulk=false){validateItem_(raw);const index=snapshot.items.findIndex(x=>raw.id&&x.id===raw.id),existing=index<0?null:snapshot.items[index];const item=normalizeItem_(raw),duplicate=duplicateItem_(item,snapshot.items,existing?.id||'');if(duplicate)throw new Error('Bu içerik zaten kütüphanende: '+duplicate.title);const now=new Date().toISOString();item.id=existing?.id||item.id||crypto.randomUUID();item.createdAt=existing?.createdAt||item.createdAt||now;item.updatedAt=now;prepareTracking_(item,existing,now,isBulk);if(index<0)snapshot.items.push(item);else snapshot.items[index]=item;logActivity(existing,item,now);return structuredClone(item);}
-function saveItem(raw){return saveRecord(raw);}
+function saveItem(raw){return saveRecord(routeChinese_(raw));}
 // Öneri kartındaki "İzledim": bitirme tarihi atamadan ekler, yıllık özeti şişirmez.
-function addSeenItem(raw){return saveRecord(Object.assign({},raw,{id:'',status:'completed'}),true);}
+function addSeenItem(raw){return saveRecord(Object.assign({},routeChinese_(raw),{id:'',status:'completed'}),true);}
 function deleteItem(id){const index=snapshot.items.findIndex(x=>x.id===id);if(index<0)return false;const [item]=snapshot.items.splice(index,1);logActivity(item,null,new Date().toISOString());return true;}
 function bulkUpsert_(items){items.forEach(validateItem_);let added=0,updated=0,skipped=0;for(const raw of items){const normalized=normalizeItem_(raw),key=itemKey_(normalized);const existing=snapshot.items.find(x=>(raw.id&&x.id===raw.id)||(key&&itemKey_(x)===key));if(!existing&&duplicateItem_(normalized,snapshot.items,'')){skipped++;continue;}saveRecord({...existing,...raw,id:existing?.id||raw.id},true);existing?updated++:added++;}return {added,updated,skipped};}
 function bulkUpdateItems(ids,patch){const allowed={};for(const key of ['status','score','tags'])if(Object.hasOwn(patch,key))allowed[key]=patch[key];return bulkUpsert_(listItems().filter(x=>ids.includes(x.id)).map(x=>({...x,...allowed})));}
@@ -85,6 +85,54 @@ return {...result,total:items.length};}
 function importMalXml(text){const doc=new DOMParser().parseFromString(text,'application/xml');if(doc.querySelector('parsererror'))throw new Error('MAL XML dosyası geçersiz.');const rows=[...doc.querySelectorAll('myanimelist > anime, myanimelist > manga')];if(!rows.length)throw new Error('XML içinde anime veya manga kaydı yok.');const items=rows.map(node=>{const type=node.tagName,get=key=>node.querySelector(key)?.textContent||'',anime=type==='anime',id=get(anime?'series_animedb_id':'manga_mangadb_id'),statuses={'1':'in_progress','2':'completed','3':'on_hold','4':'dropped','6':'planned',Watching:'in_progress',Reading:'in_progress',Completed:'completed','On-Hold':'on_hold',Dropped:'dropped','Plan to Watch':'planned','Plan to Read':'planned'};return {type,title:get(anime?'series_title':'manga_title'),source:'jikan',sourceId:id,externalUrl:'https://myanimelist.net/'+type+'/'+id,status:statuses[get('my_status')]||'planned',score:Number(get('my_score'))||0,progress:Number(get(anime?'my_watched_episodes':'my_read_chapters'))||0,totalProgress:Number(get(anime?'series_episodes':'manga_chapters'))||0,tags:get('my_tags'),notes:get('my_comments'),metadataJson:{malId:id,importedFrom:'MyAnimeList',completedAt:validCompletionDate_(get('my_finish_date'))}};});return {...bulkUpsert_(items),total:items.length};}
 function saveReminder(id,kind,enabled){if(!['episode','season'].includes(kind))throw new Error('Geçersiz hatırlatma.');const item=getItem(id);if(!item)throw new Error('Kayıt bulunamadı.');const meta=parseMetadata_(item),flag=kind==='episode'?'reminderEpisode':'reminderSeason';let file=null;if(enabled){const date=new Date(kind==='episode'?(meta.nextAirDate||meta.nextEpisodeDate):meta.nextSeasonDate);if(isNaN(date))throw new Error('Yayın tarihi bulunamadı.');const stamp=d=>d.toISOString().replace(/[-:]/g,'').replace(/\.\d{3}Z/,'Z'),escape=s=>String(s).replace(/\\/g,'\\\\').replace(/\n/g,'\\n').replace(/[,;]/g,m=>'\\'+m);const uid=item.id+'-'+kind+'@mediavault';file={filename:'media-vault-'+kind+'.ics',mimeType:'text/calendar;charset=utf-8',content:['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Media Vault//TR','BEGIN:VEVENT','UID:'+uid,'DTSTAMP:'+stamp(new Date()),'DTSTART:'+stamp(date),'DTEND:'+stamp(new Date(date.getTime()+3600000)),'SUMMARY:'+escape((kind==='episode'?'Yeni bölüm: ':'Yeni sezon: ')+item.title),'BEGIN:VALARM','TRIGGER:-PT1H','ACTION:DISPLAY','DESCRIPTION:Media Vault hatırlatması','END:VALARM','END:VEVENT','END:VCALENDAR',''].join('\r\n')};}meta[flag]=!!enabled;item.metadataJson=JSON.stringify(meta);saveItem(item);return {item,file};}
 const ALL_TYPES=['anime','manga','manhwa','novel','book','movie','series','kdrama'];
+// ---- K-Drama kategorisi Kore ve Çin dizilerini kapsar ----
+const CHINESE_LANGS=['zh','cn','chinese','mandarin','cantonese'],CHINESE_COUNTRIES=['CN','HK','TW'];
+const DRAMA_LANGS=['ko','zh','cn'];
+function isChineseShow_(language,countries,animated){
+ if(animated)return false;
+ const lang=String(language||'').toLowerCase();
+ // Dil biliniyorsa ülkeye bakılmaz (Çin yapımı İngilizce dizi taşınmaz).
+ return lang?CHINESE_LANGS.includes(lang):[].concat(countries||[]).some(c=>CHINESE_COUNTRIES.includes(String(c).toUpperCase()));
+}
+function isAsianDrama_(x){return DRAMA_LANGS.includes(x.original_language)||[].concat(x.origin_country||[]).includes('KR')||isChineseShow_(x.original_language,x.origin_country,false);}
+function originInfo_(meta){return {language:meta.language||meta.originalLanguage||'',countries:[].concat(meta.originCountry||[],meta.countryOfOrigin||[]),animated:(Array.isArray(meta.genres)?meta.genres:[]).some(g=>recommendationGenreKey_(g)==='animation')};}
+// Yeni kaydedilen Çin dizisi K-Drama'ya gider. originChecked işaretliyse kullanıcının seçimine dokunulmaz.
+function routeChinese_(raw){
+ if(!raw||!['series','kdrama'].includes(raw.type))return raw;
+ const meta=parseMetadata_(raw),origin=originInfo_(meta);
+ if(meta.originChecked||!isChineseShow_(origin.language,origin.countries,origin.animated))return raw;
+ return Object.assign({},raw,{type:'kdrama',metadataJson:JSON.stringify(Object.assign({},meta,{originChecked:true}))});
+}
+// Arşivde "Dizi" altında duran Çin dizilerini taşır; dili bilinmeyen TMDB kayıtlarını birkaçar birkaçar sorar.
+async function moveChineseDramas(){
+ const token=PropertiesService.getScriptProperties().getProperty('TMDB_TOKEN');
+ const rows=snapshot.items.filter(x=>x.type==='series'&&!parseMetadata_(x).originChecked);
+ const found=new Map(),ask=[];
+ for(const item of rows){
+  const origin=originInfo_(parseMetadata_(item));
+  if(origin.language||origin.countries.length)found.set(item.id,origin);
+  else if(item.source==='tmdb'&&item.sourceId&&token)ask.push(item);
+ }
+ let looked=0;
+ await Promise.all(ask.slice(0,8).map(async item=>{
+  try{
+   const d=await fetchJson_(TMDB_API+'/tv/'+encodeURIComponent(item.sourceId)+'?language=tr-TR',{headers:{Authorization:'Bearer '+token,accept:'application/json'}},7*86400);
+   looked++;
+   found.set(item.id,{language:d.original_language||'',countries:d.origin_country||[],animated:(d.genres||[]).some(g=>g.id===16)||originInfo_(parseMetadata_(item)).animated});
+  }catch(e){}
+ }));
+ const titles=[];
+ for(const [id,origin] of found){
+  const item=snapshot.items.find(x=>x.id===id);if(!item)continue;
+  const meta=Object.assign({},parseMetadata_(item),{originChecked:true});
+  if(origin.language)meta.language=meta.language||origin.language;
+  const next=Object.assign({},item,{metadataJson:JSON.stringify(meta)});
+  if(isChineseShow_(origin.language,origin.countries,origin.animated)){
+   try{saveRecord(Object.assign(next,{type:'kdrama'}),true);titles.push(item.title);}catch(e){}
+  }else item.metadataJson=next.metadataJson;
+ }
+ return {moved:titles.length,titles,remaining:looked?Math.max(0,ask.length-8):0};
+}
 const READING_MEDIA_TYPES=['manga','manhwa','novel'];
 function isReadingMedia_(type){return READING_MEDIA_TYPES.includes(type);}
 async function enrichMissingCovers(){let updated=0,failed=0;const missing=listItems().filter(x=>['anime',...READING_MEDIA_TYPES].includes(x.type)&&!x.imageUrl).slice(0,30);for(const item of missing){try{const out=await searchMetadataRaw_(item.title,item.type);const match=out.items.find(x=>sameMedia_(item,x));if(match?.imageUrl){item.imageUrl=match.imageUrl;item.originalTitle=item.originalTitle||match.originalTitle;item.year=item.year||match.year;item.totalProgress=item.totalProgress||match.totalProgress;updateMetadata_(item,match.metadataJson);saveItem(item);updated++;}}catch{failed++;}}return {updated,failed,remaining:listItems().filter(x=>['anime',...READING_MEDIA_TYPES].includes(x.type)&&!x.imageUrl).length};}
@@ -223,7 +271,7 @@ async function searchMetadataRaw_(query, type, mode) {
   if(!ALL_TYPES.includes(type))throw new Error('Desteklenmeyen içerik türü.');
   MV_SEARCH_STARTED_=Date.now();
   const cache=CacheService.getScriptCache();
-  const key=cacheKey_('search-v6:'+type+':'+query.toLocaleLowerCase('tr')+':'+(mode||'auto'));
+  const key=cacheKey_('search-v7:'+type+':'+query.toLocaleLowerCase('tr')+':'+(mode||'auto'));
   const fresh=readCache_(cache,key);
   if(fresh)return fresh;
   let providers;
@@ -251,7 +299,7 @@ async function searchMetadataRaw_(query, type, mode) {
 }
 async function searchTvmaze_(query,type){
   const rows=await fetchJson_('https://api.tvmaze.com/search/shows?q='+encodeURIComponent(query),{});
-  return rows.map(x=>x.show).filter(x=>x&& (type!=='kdrama'||x.language==='Korean'||((x.network||{}).country||{}).code==='KR'||((x.webChannel||{}).country||{}).code==='KR')).slice(0,12).map(x=>({
+  return rows.map(x=>x.show).filter(x=>x&& (type!=='kdrama'||x.language==='Korean'||((x.network||{}).country||{}).code==='KR'||((x.webChannel||{}).country||{}).code==='KR'||isChineseShow_(x.language,[((x.network||{}).country||{}).code,((x.webChannel||{}).country||{}).code].filter(Boolean),(x.genres||[]).includes('Anime')||x.type==='Animation'))).slice(0,12).map(x=>({
     type:type,title:x.name||'',originalTitle:'',year:yearFromDate_(x.premiered),imageUrl:(x.image||{}).original||(x.image||{}).medium||'',source:'tvmaze',sourceId:String(x.id),externalUrl:x.url||'',totalProgress:0,
     metadataJson:{synopsis:String(x.summary||'').replace(/<[^>]*>/g,''),genres:x.genres||[],language:x.language||'',mediaStatus:x.status||'',attribution:'TVmaze — CC BY-SA',providerUrl:x.url||'',fallback:true}
   }));
@@ -335,7 +383,7 @@ const media = type === 'movie' ? 'movie' : 'tv';
 const headers = { Authorization: 'Bearer ' + token, accept: 'application/json' };
 const json = await fetchJson_('https://api.themoviedb.org/3/search/' + media + '?query=' + encodeURIComponent(query) + '&include_adult=false&language=tr-TR&page=1', { headers: headers });
 const genreMap = { 28: 'Aksiyon', 12: 'Macera', 16: 'Animasyon', 35: 'Komedi', 80: 'Suç', 18: 'Dram', 14: 'Fantastik', 27: 'Korku', 9648: 'Gizem', 10749: 'Romantik', 878: 'Bilim Kurgu', 53: 'Gerilim', 10752: 'Savaş', 37: 'Western', 10759: 'Aksiyon & Macera', 10765: 'Bilim Kurgu & Fantastik', 10766: 'Pembe Dizi', 10768: 'Savaş & Siyaset' };
-return Promise.all((json.results || []).filter(x => type !== 'kdrama' || x.original_language === 'ko' || (x.origin_country || []).includes('KR')).slice(0, 12).map(async x => {
+return Promise.all((json.results || []).filter(x => type !== 'kdrama' || (isAsianDrama_(x) && (x.original_language === 'ko' || !(x.genre_ids || []).includes(16)))).slice(0, 12).map(async x => {
 let details = {};
 if (media === 'tv' && (!MV_SEARCH_STARTED_ || Date.now()-MV_SEARCH_STARTED_<12000)) { try { details = await fetchJson_('https://api.themoviedb.org/3/tv/' + x.id + '?language=tr-TR', { headers: headers }); } catch (e) {} }
 const next = details.next_episode_to_air && details.next_episode_to_air.air_date ? details.next_episode_to_air.air_date + 'T00:00:00Z' : '';
@@ -391,7 +439,7 @@ const data=await fetchJson_('https://kitsu.io/api/edge/'+endpoint+'?filter%5Btex
 return (data.data||[]).map(row=>{const x=row.attributes||{};return {type:type,title:x.canonicalTitle||(x.titles||{}).en||'',originalTitle:(x.titles||{}).ja_jp||'',year:yearFromDate_(x.startDate),imageUrl:(x.posterImage||{}).large||(x.posterImage||{}).original||'',source:'kitsu',sourceId:String(row.id),externalUrl:'https://kitsu.app/'+endpoint+'/'+(x.slug||row.id),totalProgress:Number(type==='anime'?x.episodeCount:(type==='novel'?(x.volumeCount||x.chapterCount):x.chapterCount))||0,metadataJson:{titleAliases:Object.values(x.titles||{}).filter(Boolean),synopsis:x.synopsis||'',mediaStatus:x.status||'',mediaFormat:x.subtype||'',attribution:'Kitsu',fallback:true}};});
 }
 // Personalized ranking is local and requires no AI key.
-const REC_GENRE_ALIASES={romantik:'romance',romantic:'romance',dram:'drama',komedi:'comedy',aksiyon:'action',macera:'adventure',fantastik:'fantasy',korku:'horror',gizem:'mystery',gerilim:'thriller','bilim kurgu':'sci fi',fantazi:'fantasy',suc:'crime',animasyon:'animation',aile:'family',belgesel:'documentary',savas:'war',tarih:'history','sci fi':'sci fi',spor:'sports',muzik:'music',psikolojik:'psychological',dogaustu:'supernatural',cocuk:'kids','vahsi bati':'western','pembe dizi':'soap'};
+const REC_GENRE_ALIASES={romantik:'romance',romantic:'romance',dram:'drama',komedi:'comedy',aksiyon:'action',macera:'adventure',fantastik:'fantasy',korku:'horror',gizem:'mystery',gerilim:'thriller','bilim kurgu':'sci fi',fantazi:'fantasy',suc:'crime',animasyon:'animation',aile:'family',belgesel:'documentary',savas:'war',tarih:'history','sci fi':'sci fi',gerceklik:'reality',cocuklar:'kids',bati:'western',politik:'politics',haber:'news',spor:'sports',muzik:'music',psikolojik:'psychological',dogaustu:'supernatural',cocuk:'kids','vahsi bati':'western','pembe dizi':'soap'};
 function recommendationGenreKey_(value){const key=String(value||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').toLocaleLowerCase('tr').replace(/ı/g,'i').replace(/[^\p{L}\p{N}]+/gu,' ').trim();return REC_GENRE_ALIASES[key]||key;}
 
 function recommendationGenres_(item){const m=parseMetadata_(item);const values=[].concat(Array.isArray(m.genres)?m.genres:[],Array.isArray(m.categories)?m.categories:[],Array.isArray(m.themes)?m.themes:[],Array.isArray(m.demographics)?m.demographics:[],m.recommendationGenre||[],String(item.tags||'').split(','));return [...new Set(values.map(x=>String(x).trim()).filter(Boolean))];}
@@ -768,6 +816,8 @@ const userTag = filters.genre && !userGenre ? filters.genre : '';
 const page = filters.page || 1;
 const queries = [];
 queries.push({ genre: userGenre ? [userGenre] : (recommendationTopGenres_(profile, 1).map(canonicalAlGenre_).filter(Boolean).slice(0, 1)), tag: userTag ? [userTag] : null, sort: ['POPULARITY_DESC'], pop: null, source: 'general' });
+// Seçilen etiket tek başına da aranır; yoksa nadir etiketlerde sonuç çıkmıyor.
+if (userTag) queries.push({ genre: null, tag: [userTag], sort: ['POPULARITY_DESC'], pop: null, source: 'general' }, { genre: null, tag: [userTag], sort: ['SCORE_DESC'], pop: 500, source: 'general' });
 {
 recommendationTopTags_(profile, 3).forEach(t => queries.push({ genre: userGenre ? [userGenre] : null, tag: [t], sort: ['SCORE_DESC'], pop: filters.hiddenGems ? 500 : 2000, source: 'profile' }));
 if (!userGenre) recommendationTopGenres_(profile, 2).map(canonicalAlGenre_).filter(Boolean).forEach(g => queries.push({ genre: [g], tag: userTag ? [userTag] : null, sort: ['SCORE_DESC'], pop: filters.hiddenGems ? 500 : 2000, source: 'profile' }));
@@ -1161,7 +1211,7 @@ const collectionId = d.belongs_to_collection && d.belongs_to_collection.id ? Str
 const directors = ((d.created_by || []).map(p => p && p.name).filter(Boolean)).concat(((d.production_companies || []).slice(0, 2).map(p => p && p.name).filter(Boolean)));
 return normalizeItem_({ type: type, title: title, originalTitle: original, year: yearFromDate_(x.release_date || x.first_air_date), status: 'planned', source: 'tmdb', sourceId: String(x.id), externalUrl: 'https://www.themoviedb.org/' + media + '/' + x.id, imageUrl: x.poster_path ? 'https://image.tmdb.org/t/p/w500' + x.poster_path : '', totalProgress: media === 'movie' ? 1 : Number(d.number_of_episodes) || 0,
 // anilistTags: etiket alanının ortak adı; TMDB anahtar kelimeleri de burada tutulur.
-metadataJson: JSON.stringify({ genres: (x.genre_ids || []).map(id => genreMap[id]).filter(Boolean), synopsis: x.overview || d.overview || '', tmdbScore: x.vote_average || 0, tmdbVotes: x.vote_count || 0, durationMinutes: minutes, collectionId: collectionId, directors: directors, titleAliases: [...new Set([english, x.title || x.name, original].filter(Boolean))], anilistTags: tmdbKeywords_(d.keywords).map(k => [k.name, 60]), recommendedFrom: entry.seeds[0] ? entry.seeds[0].t : '', recSeeds: entry.seeds }) });
+metadataJson: JSON.stringify({ language: x.original_language || '', originCountry: x.origin_country || [], genres: (x.genre_ids || []).map(id => genreMap[id]).filter(Boolean), synopsis: x.overview || d.overview || '', tmdbScore: x.vote_average || 0, tmdbVotes: x.vote_count || 0, durationMinutes: minutes, collectionId: collectionId, directors: directors, titleAliases: [...new Set([english, x.title || x.name, original].filter(Boolean))], anilistTags: tmdbKeywords_(d.keywords).map(k => [k.name, 60]), recommendedFrom: entry.seeds[0] ? entry.seeds[0].t : '', recSeeds: entry.seeds }) });
 }
 async function fetchTmdbPool_(type, profile, filters, notes, ctx) {
 const token = PropertiesService.getScriptProperties().getProperty('TMDB_TOKEN');
@@ -1200,33 +1250,55 @@ if (seedFailed) notes.push('Bir TMDB benzerlik kaynağı yanıt vermedi.');
 // 2) Keşif: en sevilen türler, yüksek puanlılar, ortak anahtar kelimeler
 const excludedIds = tmdbGenres.filter(g => (filters.exclude || []).some(x => recommendationGenreMatches_(g.name, x))).map(g => g.id);
 const wanted = filters.genre ? [filters.genre] : recommendationTopGenres_(profile, 4);
-const genreIds = [...new Set(wanted.map(name => (tmdbGenres.find(g => recommendationGenreMatches_(g.name, name)) || {}).id).filter(Boolean))].slice(0, 2);
+const catalog = window.MVGenres, chosenKey = filters.genre ? recommendationGenreKey_(filters.genre) : '';
+const chosen = catalog.screen.find(g => recommendationGenreKey_(g[0]) === chosenKey);
+const chosenId = chosen ? (media === 'movie' ? chosen[1] : chosen[2]) : 0;
+const genreIds = chosenId ? [chosenId] : chosen ? [] : [...new Set(wanted.map(name => (tmdbGenres.find(g => recommendationGenreMatches_(g.name, name)) || {}).id).filter(Boolean))].slice(0, 2);
 let wantedKeyword = '';
 if (filters.genre && !genreIds.length) {
-try { wantedKeyword = String(((await get('/search/keyword?query=' + encodeURIComponent(filters.genre))).results || [])[0]?.id || ''); } catch (error) {}
+const word = chosen ? chosen[3] : String(filters.genre);
+try {
+const found = (await get('/search/keyword?query=' + encodeURIComponent(word))).results || [];
+wantedKeyword = String((found.find(k => String(k.name).toLowerCase() === word.toLowerCase()) || found[0] || {}).id || '');
+} catch (error) {}
+if (!wantedKeyword) { notes.push('Bu tür için TMDB’de karşılık bulunamadı.'); return []; }
 }
 const page = filters.page || 1;
 const yearFilter = media === 'movie'
   ? (filters.yearFrom ? '&primary_release_date.gte=' + filters.yearFrom + '-01-01' : '') + (filters.yearTo ? '&primary_release_date.lte=' + filters.yearTo + '-12-31' : '')
   : (filters.yearFrom ? '&first_air_date.gte=' + filters.yearFrom + '-01-01' : '') + (filters.yearTo ? '&first_air_date.lte=' + filters.yearTo + '-12-31' : '');
-const base = '/discover/' + media + '?language=tr-TR&include_adult=false' + (type === 'kdrama' ? '&with_original_language=ko' : '') + (excludedIds.length ? '&without_genres=' + excludedIds.join(',') : '') + (wantedKeyword ? '&with_keywords=' + wantedKeyword : '') + yearFilter + '&page=' + page;
+// K-Drama'da çizgi yapımlar (donghua) gelmesin; kullanıcı Animasyon seçtiyse serbest.
+const blockedIds = type === 'kdrama' && chosenId !== 16 ? [...new Set([...excludedIds, 16])] : excludedIds;
+const base = '/discover/' + media + '?language=tr-TR&include_adult=false' + (blockedIds.length ? '&without_genres=' + blockedIds.join(',') : '') + (wantedKeyword ? '&with_keywords=' + wantedKeyword : '') + yearFilter + '&page=' + page;
 const withGenre = id => id ? '&with_genres=' + id : '';
 const queries = (genreIds.length ? genreIds : ['']).map(id => base + withGenre(id) + '&sort_by=vote_count.desc');
 queries.push(base + withGenre(genreIds[0]) + '&sort_by=vote_average.desc&vote_count.gte=' + (type === 'kdrama' ? 50 : 300));
 const topKeywords = [...keywordWeight].sort((a, b) => b[1] - a[1]).slice(0, 3).map(x => x[0]);
 if (topKeywords.length && !wantedKeyword) queries.push(base + (filters.genre ? withGenre(genreIds[0]) : '') + '&with_keywords=' + topKeywords.join('|') + '&sort_by=vote_count.desc&vote_count.gte=20');
 let discoverFailed = 0;
-for (const query of queries) {
-if (Date.now() > ctx.deadline) { ctx.truncated = true; break; }
-try { ((await get(query)).results || []).forEach(x => add(x)); } catch (error) { discoverFailed++; }
-}
-if (discoverFailed === queries.length && !entries.size) throw new Error('TMDB yanıt vermiyor.');
+// Kore ve Çin dizileri ayrı sorgulanıp sırayla karıştırılır; yoksa biri ötekini listeden iter.
+const requests = type !== 'kdrama' ? queries : queries.flatMap(query => DRAMA_LANGS.map(lang => (lang === 'ko' ? query : query.replace('vote_count.gte=50', 'vote_count.gte=20')) + '&with_original_language=' + lang));
+const pages = await inBatches_(requests.map((query, index) => ({ query, index })), 4, async request => {
+if (Date.now() > ctx.deadline) { ctx.truncated = true; return null; }
+try { return { index: request.index, rows: (await get(request.query)).results || [] }; } catch (error) { discoverFailed++; return null; }
+});
+const ordered = pages.filter(Boolean).sort((a, b) => a.index - b.index);
+for (let row = 0; ordered.some(p => row < p.rows.length); row++) ordered.forEach(p => {
+const x = p.rows[row];
+if (!x) return;
+add(x);
+if (wantedKeyword && x.id) entries.get(String(x.id)).viaKeyword = true;
+});
+if (discoverFailed === requests.length && !entries.size) throw new Error('TMDB yanıt vermiyor.');
 
 // 3) Arşivdekileri ve filtreye uymayacakları ayrıntı istemeden önce ele
 const owned = listItems({});
 const usable = [...entries.values()].filter(e => {
 const x = e.x;
-if (type === 'kdrama' && x.original_language !== 'ko' && !(x.origin_country || []).includes('KR')) return false;
+const animated = (x.genre_ids || []).includes(16);
+if (type === 'kdrama' && (!isAsianDrama_(x) || (animated && x.original_language !== 'ko' && chosenId !== 16))) return false;
+// Çin dizileri K-Drama'da listelenir, "Dizi" önerilerinde yinelenmez.
+if (type === 'series' && isChineseShow_(x.original_language, x.origin_country, animated)) return false;
 if (filters.minScore && Number(x.vote_average || 0) < filters.minScore) return false;
 if ((x.genre_ids || []).some(id => excludedIds.includes(id))) return false;
 return !duplicateItem_({ type: type, title: x.title || x.name, originalTitle: x.original_title || x.original_name || '', year: yearFromDate_(x.release_date || x.first_air_date), source: 'tmdb', sourceId: String(x.id) }, owned, '');
@@ -1240,7 +1312,14 @@ return inBatches_(top, 8, async entry => {
 let detail = null;
 if (Date.now() > ctx.deadline) ctx.truncated = true;
 else { try { detail = await get('/' + media + '/' + entry.x.id + '?language=en-US&append_to_response=keywords', 7 * 86400); } catch (error) {} }
-return tmdbCandidate_(type, media, entry, detail, genreMap);
+const candidate = tmdbCandidate_(type, media, entry, detail, genreMap);
+// Tür kimliği ya da anahtar kelimeyle bulunanlar, Türkçe tür adı farklı olsa da filtreden geçsin.
+if (filters.genre && (entry.viaKeyword || (chosenId && (entry.x.genre_ids || []).includes(chosenId)))) {
+const meta = parseMetadata_(candidate);
+meta.recommendationGenre = filters.genre;
+candidate.metadataJson = JSON.stringify(meta);
+}
+return candidate;
 });
 }
 async function fetchRecommendationCandidates_(type,profile,filters,notes,ctx){ctx=ctx||{deadline:Date.now()+REC_CFG.workBudgetMs,related:new Set(),truncated:false};
@@ -1698,8 +1777,8 @@ async function syncMerge(remoteText,repo,force){
 async function syncCommit(payload,repo){await vault_('readwrite',s=>s.put({repo,data:JSON.parse(payload)},'syncbase'));return true;}
 async function syncReset(){await vault_('readwrite',s=>s.delete('syncbase'));return true;}
 
-const handlers={syncMerge,syncCommit,syncReset,getBootstrapData,saveItem,addSeenItem,deleteItem,bulkUpdateItems,getActivityPage,setTmdbToken,removeTmdbToken,exportLibrary,createLocalBackup,restoreJsonBackup,importMalXml,getCalendarData,saveReminder,enrichMissingCovers,refreshReleaseData,searchMetadataWithStatus,getPersonalRecommendations,dismissRecommendation,clearDismissed,clearRecommendationCache,getRecommendationState,backfillAnilistTags,getGeminiRecommendationConfig,setGeminiRecommendationModel,setGeminiRecommendationKey,removeGeminiRecommendationKey};
-const mutations=new Set(['syncMerge','saveItem','addSeenItem','deleteItem','bulkUpdateItems','restoreJsonBackup','importMalXml','saveReminder','enrichMissingCovers','refreshReleaseData','dismissRecommendation','clearDismissed','backfillAnilistTags']);
+const handlers={moveChineseDramas,syncMerge,syncCommit,syncReset,getBootstrapData,saveItem,addSeenItem,deleteItem,bulkUpdateItems,getActivityPage,setTmdbToken,removeTmdbToken,exportLibrary,createLocalBackup,restoreJsonBackup,importMalXml,getCalendarData,saveReminder,enrichMissingCovers,refreshReleaseData,searchMetadataWithStatus,getPersonalRecommendations,dismissRecommendation,clearDismissed,clearRecommendationCache,getRecommendationState,backfillAnilistTags,getGeminiRecommendationConfig,setGeminiRecommendationModel,setGeminiRecommendationKey,removeGeminiRecommendationKey};
+const mutations=new Set(['moveChineseDramas','syncMerge','saveItem','addSeenItem','deleteItem','bulkUpdateItems','restoreJsonBackup','importMalXml','saveReminder','enrichMissingCovers','refreshReleaseData','dismissRecommendation','clearDismissed','backfillAnilistTags']);
 let queue=ready;
 window.MediaVault=Object.freeze({call(fn,...args){if(!Object.hasOwn(handlers,fn))return Promise.reject(new Error('İşlem bulunamadı.'));const run=async()=>{
  await ready;

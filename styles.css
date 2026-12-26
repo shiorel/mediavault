@@ -452,3 +452,5 @@ nav#nav{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;overf
 .media-grid{gap:14px 8px}
 }
 @media(prefers-reduced-motion:reduce){*,*:before,*:after{animation:none!important;transition:none!important}}
+/* Cok dar telefonlar: kategori grafigi sayfayi genisletmesin */
+@media (max-width:400px){.type-bars{gap:4px}.bar-col{min-width:0}.bar-col span{display:block;font-size:9px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}}

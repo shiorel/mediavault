@@ -1,12 +1,13 @@
 'use strict';
-const CACHE_NAME = 'mediavault-shell-v3-20261225-1';
+const CACHE_NAME = 'mediavault-shell-tur-20261225-1';
 const SHELL = [
   './',
   './index.html',
-  './styles.css?v=v3-20261225-1',
-  './storage.js?v=v3-20261225-1',
-  './github-backup.js?v=v3-20261225-1',
-  './app.js?v=v3-20261225-1',
+  './styles.css?v=tur-20261225-1',
+  './genres.js?v=tur-20261225-1',
+  './storage.js?v=tur-20261225-1',
+  './github-backup.js?v=tur-20261225-1',
+  './app.js?v=tur-20261225-1',
   './manifest.webmanifest',
   './icons/icon-192.png',
   './icons/icon-512.png',
